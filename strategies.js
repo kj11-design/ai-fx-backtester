@@ -16,7 +16,9 @@
   G.Strategies = [
     { id: 'lc-2a', name: 'LC-2A', ready: false },
     { id: 'lc-1', name: 'LC-1', ready: false },
-    { id: 'lc-swing-m15', name: 'LC Swing Trading M15', tf: 'M15', ready: false },
+    { id: 'lc-1-swing', name: 'LC-1 Swing', tf: 'M15', ready: false },
+    { id: 'lc-2a-swing', name: 'LC-2A Swing', tf: 'M15', ready: false },
+    { id: 'lc-2b-swing', name: 'LC-2B Swing', tf: 'M15', ready: false },
     {
       id: 'sample-ema', name: 'Sample: EMA 20/50 cross', sample: true, ready: true, tf: 'M15', uses: [],
       init(ctx) { const b = ctx.bars('M15'); ctx.fast = ema(b.c, 20); ctx.slow = ema(b.c, 50); ctx.atr = atr(b, 14); },
