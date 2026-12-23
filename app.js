@@ -49,6 +49,9 @@
     legend(p, q) { const d = S.set?.digits ?? 5; $('lgBar').innerHTML = [['Time', `${p.y}-${p.m}-${p.d}` + (S.tf === 'D1' ? '' : ` ${p.H}:${p.M}`)], ['Open', q.o.toFixed(d)], ['High', q.h.toFixed(d)], ['Low', q.l.toFixed(d)], ['Close', q.c.toFixed(d)], ['Volume', Math.round(q.v).toLocaleString('en-US')]].map(x => `<span>${x[0]}: ${x[1]}</span>`).join(''); },
     draws(d) { if (S.set) Store.set('draw:' + S.set.id, d); },
     tool: setTool,
+    start(k) { play(false); S.replay = true; chart.hold = true; moveTo(barEnd(S.tf, k)); chart.hold = false; setTool('cursor'); },
+    grab() { play(false); },
+    slide(k) { moveTo(barEnd(S.tf, Math.max(0, Math.min(agg(S.tf).t.length - 1, k)))); },
     text(m, at) { const f = $('textForm'); f.hidden = false; f.style.left = Math.min(m.x, chart.pw - 215) + 'px'; f.style.top = Math.max(0, m.y - 16) + 'px'; f.at = at; setTimeout(() => $('textIn').focus()); }
   });
   chart.zone = S.zone;
@@ -57,7 +60,7 @@
 
   $('tools').innerHTML = TOOLS.map(t => t ? `<button data-t="${t[0]}" title="${t[1]}" aria-label="${t[1]}">${svg(t[2])}</button>` : '<i></i>').join('');
   function setTool(t) { chart.setTool(t); marks(); }
-  function marks() { for (const b of $('tools').querySelectorAll('button')) { const t = b.dataset.t; if (['undo', 'del', 'clear'].includes(t)) continue; b.setAttribute('aria-pressed', t === 'magnet' ? chart.magnet : t in chart.show ? chart.show[t] : chart.tool === t); } $('sessions').setAttribute('aria-pressed', chart.show.sessions); }
+  function marks() { for (const b of $('tools').querySelectorAll('button')) { const t = b.dataset.t; if (['undo', 'del', 'clear'].includes(t)) continue; b.setAttribute('aria-pressed', t === 'magnet' ? chart.magnet : t in chart.show ? chart.show[t] : chart.tool === t); } $('replay').setAttribute('aria-pressed', chart.tool === 'replay'); $('sessions').setAttribute('aria-pressed', chart.show.sessions); }
   $('tools').onclick = e => { const t = e.target.closest('button')?.dataset.t; if (!t) return; if (t === 'undo') chart.undo(); else if (t === 'del') { if (chart.sel < 0) toast('Click a drawing to select it first.'); chart.remove(); } else if (t === 'clear') chart.clear(); else if (t === 'magnet') chart.magnet = !chart.magnet; else if (t in chart.show) { chart.show[t] = !chart.show[t]; chart.paint(); } else return setTool(t); marks(); };
   $('sessions').onclick = () => { chart.show.sessions = !chart.show.sessions; if (chart.show.sessions && TF[S.tf] > 3600) toast('Sessions show on H1 and lower timeframes.'); marks(); chart.paint(); };
   setTool('cursor');
@@ -84,18 +87,29 @@
 
   // ---------- replay ----------
   for (const [id, d] of [['menuBtn', I.menu], ['stepBack', I.back], ['play', I.play], ['stepFwd', I.fwd], ['themeBtn', I.palette], ['setBtn', I.gear], ['toEnd', I.end], ['min', I.min], ['max', I.max]]) $(id).innerHTML = svg(d);
-  $('speed').innerHTML = [1, 2, 5, 10, 30].map(x => `<option value="${x}">${x}x</option>`).join(''); $('speed').value = 5;
+  $('speed').innerHTML = [1, 2, 3, 5, 10, 30].map(x => `<option value="${x}">${x}x</option>`).join(''); $('speed').value = 5;
   $('step').innerHTML = '<option value="">Step: chart TF</option>' + TFS.map(t => `<option value="${t}">Step: ${t}</option>`).join('');
   const stepTf = () => { const t = $('step').value || S.tf; return S.set && TF[t] < TF[S.set.tf] ? S.set.tf : t; };
-  function moveTo(i) { S.pos = Math.max(0, Math.min(S.set.bars.t.length - 1, i)); chart.at(S.pos); clock(); }
+  function moveTo(i) { S.pos = Math.max(0, Math.min(S.set.bars.t.length - 1, i)); if (S.pos < S.set.bars.t.length - 1) S.replay = true; chart.replay = S.replay; chart.at(S.pos); clock(); replayBar(); }
+  const barEnd = (tf, k) => { const a = agg(tf).i0; return (k + 1 < a.length ? a[k + 1] : S.set.bars.t.length) - 1; };
+  function replayBar() {
+    $('replayBar').hidden = !S.replay || !S.set; if (!S.replay || !S.set) return;
+    const n = S.set.bars.t.length; $('replayAt').max = n - 1; $('replayAt').value = S.pos; const p = parts(S.set.bars.t[S.pos], S.zone); $('replayTxt').textContent = `${p.y}-${p.m}-${p.d}`; $('replayAt').setAttribute('aria-valuetext', $('replayTxt').textContent);
+  }
+  function endReplay() { play(false); S.replay = false; if (chart.tool === 'replay') setTool('cursor'); if (S.set) { moveTo(S.set.bars.t.length - 1); chart.toEnd(); } else replayBar(); }
+  function pickStart() { if (!S.set) return; play(false); setTool('replay'); toast('Click the candle to start from. Later candles stay hidden until you press play.'); }
+  $('replay').innerHTML = svg('M5 4v16|M9 7l10 5-10 5z') + 'Replay';
+  $('replay').onclick = () => chart.tool === 'replay' ? setTool('cursor') : pickStart();
+  $('replayExit').onclick = endReplay;
+  $('replayAt').oninput = e => { play(false); moveTo(+e.target.value); chart.toEnd(); };
   function step(dir) {
     if (!S.set) return; const a = agg(stepTf()).i0, n = S.set.bars.t.length, k = lastAtOrBefore(a, S.pos), end = j => (j + 1 < a.length ? a[j + 1] : n) - 1;
     if (dir < 0) { if (k > 0) moveTo(end(k - 1)); return; }
-    if (S.pos === n - 1) { play(false); toast('This is the end of the data. Step back or pick an earlier date to replay.'); return; }
+    if (S.pos === n - 1) { play(false); toast('This is the end of the data.'); return; }
     moveTo(S.pos < end(k) ? end(k) : end(k + 1));
   }
   function play(on) { clearInterval(S.playing); S.playing = on ? setInterval(() => step(1), 1000 / +$('speed').value) : 0; $('play').innerHTML = svg(on ? I.pause : I.play); $('play').setAttribute('aria-label', on ? 'Pause' : 'Play'); }
-  $('play').onclick = () => { if (!S.set) return; play(!S.playing); if (S.playing) step(1); }; $('stepBack').onclick = () => step(-1); $('stepFwd').onclick = () => step(1);
+  $('play').onclick = () => { if (!S.set) return; if (!S.playing && S.pos === S.set.bars.t.length - 1) return pickStart(); play(!S.playing); if (S.playing) step(1); }; $('stepBack').onclick = () => step(-1); $('stepFwd').onclick = () => step(1);
   $('speed').onchange = () => { if (S.playing) play(true); clock(); }; $('step').onchange = clock;
   $('goto').onchange = e => { const v = e.target.value; if (!v || !S.set) return; const t = toUtc(Date.parse(v + 'Z') / 1000, S.zone), a = S.set.bars.t; if (t < a[0] || t > a.at(-1)) toast(`This data runs from ${date(a[0])} to ${date(a.at(-1))}.`); moveTo(lastAtOrBefore(a, t)); chart.toEnd(); };
 
@@ -122,7 +136,7 @@
   function setMode(m) { S.mode = m; Store.set('mode', m); document.documentElement.dataset.mode = m; chart.theme(); chart.paint(); drawRun(); closePop(); }
   const zoneRows = q => { const row = z => `<button class="o" data-zone="${z}" aria-pressed="${S.zone === z}"><span>${esc(zoneName(z))}</span><small>${esc(z.includes('/') ? z.split('/')[0].replace(/_/g, ' ') + ', ' : '')}${gmt(z)}</small></button>`; const m = z => (zoneName(z) + ' ' + z).toLowerCase().replace(/_/g, ' ').includes(q); const a = ZONES.map(z => z[0]).filter(m), w = world.filter(m); return a.map(row).join('') + (a.length && w.length ? '<h3>All time zones</h3>' : '') + w.map(row).join('') || '<p>No time zone matches.</p>'; };
   toggle('zoneBtn', b => { openPop(b, `<input id="zoneFind" placeholder="Search a city" aria-label="Search a time zone" autocomplete="off"><div id="zoneRows">${zoneRows('')}</div>`); $('zoneFind').oninput = e => $('zoneRows').innerHTML = zoneRows(e.target.value.trim().toLowerCase()); });
-  function setZone(z) { S.zone = chart.zone = z; Store.set('zone', z); $('goto').value = ''; closePop(); head(); chart.paint(); drawRun(); }
+  function setZone(z) { S.zone = chart.zone = z; Store.set('zone', z); $('goto').value = ''; closePop(); head(); chart.paint(); drawRun(); replayBar(); }
   toggle('setBtn', b => {
     const c = S.cfg; openPop(b, `<h3>Backtest settings</h3><label>Risk per trade, %<input id="cRisk" type="number" min="0.01" max="100" step="0.1" value="${c.risk}"></label>
       <label>Risk is a share of<select id="cBasis"><option value="start">Starting balance</option><option value="current">Current balance</option></select></label>
@@ -132,6 +146,18 @@
     pop.querySelectorAll('input,select').forEach(x => x.onchange = () => { const r = +$('cRisk').value, s = +$('cSpread').value; if (r > 0 && r <= 100) c.risk = r; if (s >= 0) c.spread = s; $('cRisk').value = c.risk; $('cSpread').value = c.spread; c.basis = $('cBasis').value; c.fileSpread = $('cFile').checked; Store.set('cfg', c); compute(); });
   });
   $('min').onclick = () => { $('panel').classList.remove('max'); $('panel').classList.toggle('min'); }; $('max').onclick = () => { $('panel').classList.remove('min'); $('panel').classList.toggle('max'); };
+
+  // The line between the chart and the panel drags up and down. A double click puts it back.
+  {
+    const bar = $('split'), panel = $('panel'); let from = null;
+    const size = h => { h = Math.round(Math.max(41, Math.min(innerHeight - 150, h))); panel.classList.remove('max'); panel.classList.toggle('min', h < 70); if (h >= 70) { panel.style.setProperty('--ph', h + 'px'); Store.set('panel', h); } bar.setAttribute('aria-valuenow', h); };
+    const saved = Store.get('panel', 0); if (saved) panel.style.setProperty('--ph', saved + 'px');
+    bar.onpointerdown = e => { try { bar.setPointerCapture(e.pointerId); } catch { } from = { y: e.clientY, h: panel.offsetHeight }; bar.classList.add('on'); };
+    bar.onpointermove = e => { if (from) size(from.h + from.y - e.clientY); };
+    bar.onpointerup = bar.onpointercancel = () => { from = null; bar.classList.remove('on'); };
+    bar.ondblclick = () => { panel.classList.remove('min', 'max'); panel.style.removeProperty('--ph'); Store.set('panel', 0); };
+    bar.onkeydown = e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); size(panel.offsetHeight + (e.key === 'ArrowUp' ? 24 : -24)); } };
+  }
 
   // ---------- backtest and statistics ----------
   const own = Strategies.filter(s => !s.sample), samples = Strategies.filter(s => s.sample), opt = s => `<option value="${s.id}">${esc(s.name)}</option>`;
@@ -199,7 +225,7 @@
   }
   $('jBody').addEventListener('change', e => { if (e.target.matches('td input')) Store.set(noteKey(S.result.trades[e.target.dataset.n - 1]), e.target.value); });
   $('jBody').addEventListener('click', e => { const b = e.target.closest('.open'); if (b) showTrade(S.result.trades[b.dataset.n - 1], b.dataset.f); });
-  function showTrade(t, f) { play(false); moveTo(S.set.bars.t.length - 1); chart.focus = t; setTf(f, false); chart.bw = Math.max(4, Math.min(14, chart.pw / 100)); location.hash = 'chart'; show(); chart.size(); chart.center(chart.kOf(t.t0)); }
+  function showTrade(t, f) { play(false); S.replay = false; moveTo(S.set.bars.t.length - 1); chart.focus = t; setTf(f, false); chart.bw = Math.max(4, Math.min(14, chart.pw / 100)); location.hash = 'chart'; show(); chart.size(); chart.center(chart.kOf(t.t0)); }
   async function saveCsv() {
     const q = x => /[",\n]/.test(x) ? '"' + String(x).replace(/"/g, '""') + '"' : x;
     const out = [['SN', 'Date', 'Day', 'Asset', 'Result', 'P/L %', 'P/L $', 'R', 'Bias', `Time (${zoneName(S.zone)})`, 'NY time', 'Entry', 'Stop', 'Target', 'Exit', 'Balance', 'Remarks'], ...filtered().map(t => { const p = parts(t.t0, S.zone), n = parts(t.t0, NY), d = S.set.digits; let note = Store.get(noteKey(t), t.remarks); if (/^[=+\-@]/.test(note)) note = "'" + note; return [t.n, `${p.d}-${p.m}-${p.y}`, p.day, S.set.symbol, t.result, t.pct.toFixed(2), t.pnl.toFixed(2), t.r.toFixed(2), t.side, `${p.H}:${p.M}`, `${n.H}:${n.M}`, ...[t.entry, t.sl, t.tp, t.exit].map(x => x.toFixed(d)), t.bal.toFixed(2), note]; })];
@@ -220,12 +246,12 @@
       $('loadBar').hidden = true; $('loadText').textContent = `${s.symbol} could not be loaded. Reload the page to try again.`; return;
     }
     if (S.set && S.set !== s && S.set.saved) S.set.bars = null; // keep one large file in memory
-    S.set = s; S.agg = {}; S.pos = s.bars.t.length - 1; s.from = s.bars.t[0]; s.to = s.bars.t.at(-1); Store.set('set', id);
+    S.set = s; S.agg = {}; S.pos = s.bars.t.length - 1; S.replay = chart.replay = false; replayBar(); s.from = s.bars.t[0]; s.to = s.bars.t.at(-1); Store.set('set', id);
     chart.b = null; chart.pip = pipOf(s.symbol, s.bars.c[0]); chart.baseSec = TF[s.tf]; chart.draws = Store.get('draw:' + id, []); chart.undoStack = []; chart.sel = -1;
     $('load').hidden = true; setTf(TF[S.tf] >= TF[s.tf] ? S.tf : s.tf, false); compute(); dataList();
   }
   function noData() {
-    S.set = null; S.agg = {}; chart.b = null; $('load').hidden = false; $('loadBar').hidden = true; $('loadUp').hidden = false; $('loadText').textContent = 'Add a price file from MetaTrader, Dukascopy or another source to see its chart.';
+    S.set = null; S.agg = {}; chart.b = null; S.replay = chart.replay = false; replayBar(); $('load').hidden = false; $('loadBar').hidden = true; $('loadUp').hidden = false; $('loadText').textContent = 'Add a price file from MetaTrader, Dukascopy or another source to see its chart.';
     $('now').textContent = ''; head(); compute(); dataList();
   }
   // The built-in EURUSD file holds whole-number steps from bar to bar, which makes it small.

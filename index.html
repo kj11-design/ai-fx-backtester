@@ -16,6 +16,7 @@
     <input id="symbol" role="combobox" aria-expanded="false" aria-controls="symbolList" aria-label="Symbol" autocomplete="off" spellcheck="false" placeholder="Symbol">
     <div id="tfs" class="tfs" role="group" aria-label="Timeframe"></div>
     <i class="sep"></i>
+    <button id="replay" class="txt box rp" aria-pressed="false" title="Click a candle to replay from there"></button>
     <button id="stepBack" class="ic box" aria-label="Step back"></button>
     <button id="play" class="ic box" aria-label="Play"></button>
     <button id="stepFwd" class="ic box" aria-label="Step forward"></button>
@@ -38,11 +39,13 @@
   <section id="chart" class="chart">
     <canvas tabindex="0" aria-label="Price chart"></canvas>
     <div class="legend"><b id="lgName"></b><span id="lgBar"></span></div>
+    <div id="replayBar" class="replaybar" hidden><input id="replayAt" type="range" min="0" step="1" aria-label="Replay position in the data"><span id="replayTxt"></span><button id="replayExit">Exit replay</button></div>
     <button id="toEnd" class="ic box" aria-label="Go to the latest bar"></button>
     <div id="load" class="load"><p id="loadText">Loading</p><progress id="loadBar" max="1" value="0"></progress><a id="loadUp" class="btn go" href="#upload-data" hidden>Upload data</a></div>
     <form id="textForm" hidden><input id="textIn" aria-label="Text on chart" placeholder="Type, then press Enter" autocomplete="off"></form>
   </section>
   <section id="panel" class="panel">
+    <div id="split" class="split" role="separator" aria-orientation="horizontal" aria-label="Resize the chart and the panel" title="Drag up or down to resize" tabindex="0"></div>
     <div class="tabs">
       <a href="#chart" aria-current="page">Statistics</a><a href="#journal">Journal Sheet</a><a href="#upload-data">Upload Data</a><a href="#upload-strategy">Upload Strategy</a>
       <span class="grow"></span>

@@ -11,7 +11,8 @@
       this.bw = 6; this.right = 0; this.manual = null; this.tool = 'cursor'; this.draws = []; this.undoStack = []; this.sel = -1; this.magnet = false;
       this.trades = []; this.focus = null; this.show = { ema: false, vol: false, sessions: false }; this.zone = 'utc'; this.cross = null; this.ptr = new Map();
       this.theme();
-      this.ro = new ResizeObserver(() => { const w = this.w; this.size(); if (!w) this.toEnd(); this.paint(); }); this.ro.observe(box);
+      this.ro = new ResizeObserver(() => { const w = this.w; this.size(); if (!this.b || this.w <= 80) return; if (!w) this.toEnd(); this.draw(); }); // drawn at once, so a resize never flashes empty
+      this.ro.observe(box);
       this.size(); this.bind();
     }
     size() { const d = devicePixelRatio || 1, r = this.box.getBoundingClientRect(); this.w = r.width; this.h = r.height; this.cv.width = Math.max(1, r.width * d); this.cv.height = Math.max(1, r.height * d); this.dpr = d; this.pw = this.w - AXW; this.ph = this.h - AXH; }
@@ -21,7 +22,11 @@
       const old = this.K; this.pos = pos; const b = this.b, k = this.K = Math.max(0, lastAtOrBefore(b.i0, pos));
       let h = -Infinity, l = Infinity, v = 0; for (let i = b.i0[k]; i <= pos; i++) { h = Math.max(h, this.base.h[i]); l = Math.min(l, this.base.l[i]); v += this.base.v[i]; }
       this.tail = { o: b.o[k], h, l, c: this.base.c[pos], v };
-      if (old != null && Math.abs(k - old) < 3 && this.right >= old) this.right += k - old;
+      // New candles fill the space on the right first, then the chart scrolls to follow them.
+      if (old != null && old !== k && !this.hold && this.x(old) >= 0 && this.x(old) <= this.pw) {
+        const span = this.pw / this.bw;
+        if (k > old) this.right = Math.max(this.right, k + span * 0.18); else if (this.x(k) < this.pw * 0.1) this.right = k + span * 0.5;
+      }
       this.paint();
     }
     bar(k) { const b = this.b; return k === this.K ? this.tail : { o: b.o[k], h: b.h[k], l: b.l[k], c: b.c[k], v: b.v[k] }; }
@@ -48,7 +53,7 @@
       if (hi < lo) { hi = this.tail.h; lo = this.tail.l; }
       const vh = hi, vl = lo;
       if (this.manual) { hi = this.manual.hi; lo = this.manual.lo; }
-      else { const f = this.focus; if (f && f.t1 >= this.tOf(a) && f.t0 <= this.tOf(z)) { hi = Math.max(hi, f.tp, f.sl); lo = Math.min(lo, f.tp, f.sl); } const pad = (hi - lo) * 0.1 || hi * 0.0005; hi += pad * Math.max(1, 480 / ph); lo -= pad; }
+      else { const f = this.focus; if (f && f.t1 >= this.tOf(a) && f.t0 <= this.tOf(z)) { hi = Math.max(hi, f.tp, f.sl); lo = Math.min(lo, f.tp, f.sl); } const pad = (hi - lo) * 0.1 || hi * 0.0005; hi += pad * Math.max(1, 480 / ph); lo -= pad + (this.replay ? (hi - lo) * 46 / ph : 0); /* room for the replay slider */ }
       this.hi = hi; this.lo = lo;
       g.save(); g.beginPath(); g.rect(0, 0, pw, ph); g.clip();
 
@@ -84,6 +89,15 @@
       const lp = this.tail.c, ly = Math.round(this.y(lp)) + .5, lc = this.tail.c >= this.tail.o ? c.up : c.down;
       g.strokeStyle = lc; g.lineWidth = 1; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(0, ly); g.lineTo(pw, ly); g.stroke();
       const cr = this.cross;
+      if (this.replay && this.tool !== 'replay') { // the line at the newest candle shown; its handle drags
+        const x = Math.round(this.x(this.K) + bw / 2 + 3) + .5; this.lineX = x; g.strokeStyle = c.accent; g.lineWidth = 2; g.setLineDash([]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, ph); g.stroke();
+        g.fillStyle = c.accent; g.beginPath(); g.roundRect(x - 7, ph * .5 - 17, 14, 34, 5); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1.4; g.beginPath(); for (const d of [-2, 2]) { g.moveTo(x + d, ph * .5 - 7); g.lineTo(x + d, ph * .5 + 7); } g.stroke(); g.lineWidth = 1; g.setLineDash([4, 4]);
+      } else this.lineX = null;
+      if (cr && this.tool === 'replay') {
+        const k = Math.max(0, Math.min(this.K, Math.round(this.k(cr.x)))), x = this.x(k) + bw / 2; g.globalAlpha = .72; g.fillStyle = c.chart; g.fillRect(x, 0, pw - x, ph); g.globalAlpha = 1;
+        g.setLineDash([]); g.strokeStyle = c.accent; g.lineWidth = 2; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, ph); g.stroke(); g.lineWidth = 1; g.setLineDash([4, 4]);
+        g.fillStyle = c.ink; const left = x > pw - 170; g.textAlign = left ? 'right' : 'left'; this.halo('Click to start replay here', x + (left ? -10 : 10), Math.max(60, cr.y - 14));
+      }
       if (cr) { g.strokeStyle = c.dim; g.beginPath(); const cx = Math.round(this.x(Math.round(this.k(cr.x)))) + .5; g.moveTo(cx, 0); g.lineTo(cx, ph); g.moveTo(0, Math.round(cr.y) + .5); g.lineTo(pw, Math.round(cr.y) + .5); g.stroke(); }
       g.setLineDash([]); g.restore();
 
@@ -185,6 +199,8 @@
         const m = at(e); try { cv.setPointerCapture(e.pointerId); } catch { } this.ptr.set(e.pointerId, m); cv.focus({ preventScroll: true });
         if (this.ptr.size === 2) { const [p, q] = [...this.ptr.values()]; this.drag = { pinch: Math.abs(p.x - q.x) || 1, bw: this.bw, mid: this.k((p.x + q.x) / 2), x: (p.x + q.x) / 2 }; return; }
         if (m.x > this.pw) { this.drag = { axis: m.y, hi: this.hi, lo: this.lo }; return; }
+        if (this.tool === 'replay') { this.hooks.start?.(Math.max(0, Math.min(this.K, Math.round(this.k(m.x))))); return; }
+        if (this.lineX != null && this.tool === 'cursor' && Math.abs(m.x - this.lineX) < (e.pointerType === 'mouse' ? 8 : 20)) { this.drag = { line: m.x, k: this.K }; this.hold = true; this.hooks.grab?.(); return; }
         if (this.tool === 'brush') { this.draft = { type: 'brush', pts: [this.snap(m.x, m.y)] }; return; }
         if (this.tool !== 'cursor') {
           const p = this.snap(m.x, m.y), n = NEED[this.tool];
@@ -205,19 +221,20 @@
         const m = at(e), d = this.drag; if (this.ptr.has(e.pointerId)) this.ptr.set(e.pointerId, m);
         this.cross = m.x < this.pw && m.y < this.ph && m.x > 0 && m.y > 0 ? m : null;
         if (d?.pinch && this.ptr.size === 2) { const [p, q] = [...this.ptr.values()]; this.zoomTo(d.bw * Math.abs(p.x - q.x) / d.pinch, d.mid, d.x); }
+        else if (d?.line != null) this.hooks.slide?.(d.k + Math.round((m.x - d.line) / this.bw));
         else if (d?.axis != null) { const f = Math.exp((m.y - d.axis) / 200), mid = (d.hi + d.lo) / 2, half = (d.hi - d.lo) / 2 * f; this.manual = { hi: mid + half, lo: mid - half }; }
         else if (d?.handle != null) { const p = this.snap(m.x, m.y), a = d.d.pts; a[d.handle] = p; if (d.d.type === 'long' || d.d.type === 'short') { if (d.handle === 1) a[2].t = p.t; if (d.handle === 2) a[1].t = p.t; } }
         else if (d?.move) d.move.pts = d.from.map(p => ({ t: this.tOf(this.k(p.x + m.x - d.m.x)), p: this.p(p.y + m.y - d.m.y) }));
         else if (d) { this.right = d.right - (m.x - d.x) / this.bw; if (this.manual) { const s = (m.y - d.y) / this.ph * (d.hi - d.lo); this.manual = { hi: d.hi + s, lo: d.lo + s }; } }
         else if (this.draft) { if (this.draft.type === 'brush') this.draft.pts.push(this.snap(m.x, m.y)); else this.draft.pts[this.draft.pts.length - 1] = this.snap(m.x, m.y); }
-        cv.style.cursor = m.x > this.pw ? 'ns-resize' : ''; this.paint();
+        cv.style.cursor = m.x > this.pw ? 'ns-resize' : d?.line != null || !d && this.tool === 'cursor' && this.lineX != null && Math.abs(m.x - this.lineX) < 8 ? 'ew-resize' : ''; this.paint();
       });
       const up = e => {
         const m = at(e); this.ptr.delete(e.pointerId);
         if (this.draft?.type === 'brush') { if (this.draft.pts.length > 1) this.done(); else this.draft = null; }
         else if (this.draft && this.press && Math.hypot(m.x - this.press.x, m.y - this.press.y) > 8 && this.draft.pts.length === 2) { this.press = null; if (NEED[this.draft.type] === 2) this.done(); else this.draft.pts.push({ ...this.draft.pts[1] }); } // drawn with one drag
         if (this.drag?.handle != null || this.drag?.move) this.saved();
-        this.drag = null; if (e.pointerType !== 'mouse') this.cross = null; this.paint();
+        this.drag = null; this.hold = false; if (e.pointerType !== 'mouse') this.cross = null; this.paint();
       };
       cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
       cv.addEventListener('pointerleave', () => { if (!this.drag) { this.cross = null; this.paint(); } });
