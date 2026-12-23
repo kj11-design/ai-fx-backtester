@@ -9,7 +9,7 @@
     constructor(box, hooks) {
       this.box = box; this.hooks = hooks; this.cv = box.querySelector('canvas'); this.g = this.cv.getContext('2d');
       this.bw = 6; this.right = 0; this.manual = null; this.tool = 'cursor'; this.draws = []; this.undoStack = []; this.sel = -1; this.magnet = false;
-      this.trades = []; this.focus = null; this.show = { ema: false, vol: false, sessions: false }; this.zone = 'utc'; this.cross = null; this.ptr = new Map();
+      this.trades = []; this.orders = []; this.focus = null; this.show = { ema: false, vol: false, sessions: false }; this.zone = 'utc'; this.cross = null; this.ptr = new Map();
       this.theme();
       this.ro = new ResizeObserver(() => { const w = this.w; this.size(); if (!this.b || this.w <= 80) return; if (!w) this.toEnd(); this.draw(); }); // drawn at once, so a resize never flashes empty
       this.ro.observe(box);
@@ -53,7 +53,8 @@
       if (hi < lo) { hi = this.tail.h; lo = this.tail.l; }
       const vh = hi, vl = lo;
       if (this.manual) { hi = this.manual.hi; lo = this.manual.lo; }
-      else { const f = this.focus; if (f && f.t1 >= this.tOf(a) && f.t0 <= this.tOf(z)) { hi = Math.max(hi, f.tp, f.sl); lo = Math.min(lo, f.tp, f.sl); } const pad = (hi - lo) * 0.1 || hi * 0.0005; hi += pad * Math.max(1, 480 / ph); lo -= pad + (this.replay ? (hi - lo) * 46 / ph : 0); /* room for the replay slider */ }
+      else { for (const o of this.orders) if (o.t0 <= this.base.t[this.pos]) for (const p of [o.sl, o.tp, o.entry]) if (p < vh + (vh - vl) * 1.5 && p > vl - (vh - vl) * 1.5) { hi = Math.max(hi, p); lo = Math.min(lo, p); }
+        const f = this.focus; if (f && f.t1 >= this.tOf(a) && f.t0 <= this.tOf(z)) { hi = Math.max(hi, f.tp, f.sl); lo = Math.min(lo, f.tp, f.sl); } const pad = (hi - lo) * 0.1 || hi * 0.0005; hi += pad * Math.max(1, 480 / ph); lo -= pad + (this.replay ? (hi - lo) * 46 / ph : 0); /* room for the replay slider */ }
       this.hi = hi; this.lo = lo;
       g.save(); g.beginPath(); g.rect(0, 0, pw, ph); g.clip();
 
@@ -82,7 +83,7 @@
       // highest and lowest price on screen
       g.fillStyle = c.dim;
       for (const [k, p, d] of [[hk, vh, -1], [lk, vl, 1]]) { const x = this.x(k), y = this.y(p) + d * 8, left = x > pw - 90; g.textAlign = left ? 'right' : 'left'; g.fillText(left ? this.fmt(p) + ' –' : '– ' + this.fmt(p), x, y); }
-      this.marks();
+      this.live(); this.marks();
       this.draws.forEach((d, i) => this.shape(d, i === this.sel));
       if (this.draft) this.shape(this.draft, true);
       // last price
@@ -114,6 +115,7 @@
         g.fillStyle = c.tag; g.fillRect(x - tw / 2, ph + 2, tw, 19); g.fillStyle = c.tagink; g.textAlign = 'center'; g.fillText(s, x, ph + 12);
       }
       const hk2 = cr ? Math.max(0, Math.min(this.K, Math.round(this.k(cr.x)))) : this.K;
+      this.hooks.frame?.();
       this.hooks.legend?.(this.when(this.b.t[hk2]), this.bar(hk2));
     }
     sessions(a, z) {
@@ -140,6 +142,15 @@
         if (t.t1 <= now) { const x2 = this.x(Math.floor(this.kOf(t.t1))), y2 = this.y(t.exit); g.strokeStyle = col; g.lineWidth = 1.5; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke(); g.setLineDash([]); g.fillStyle = col; g.beginPath(); g.arc(x2, y2, 3.5, 0, 7); g.fill(); }
         g.fillStyle = c.accent; g.beginPath(); g.moveTo(x, y + d * 3); g.lineTo(x - 6, y + d * 13); g.lineTo(x + 6, y + d * 13); g.fill();
         if (this.bw > 3 || t === f) { g.fillStyle = c.ink; g.textAlign = 'center'; this.halo(`${buy ? 'Buy' : 'Sell'} ${t.n}`, x, y + d * 22); }
+      }
+    }
+    // Entry, stop and target of the orders and positions that are still running.
+    live() {
+      const { g, c, pw } = this, now = this.base.t[this.pos];
+      for (const o of this.orders) {
+        if (o.t0 > now) continue; const x = Math.max(0, this.x(Math.floor(this.kOf(o.t0)))), e = this.y(o.entry);
+        g.globalAlpha = o.open ? .13 : .06; g.fillStyle = c.up; g.fillRect(x, Math.min(e, this.y(o.tp)), pw - x, Math.abs(e - this.y(o.tp))); g.fillStyle = c.down; g.fillRect(x, Math.min(e, this.y(o.sl)), pw - x, Math.abs(e - this.y(o.sl))); g.globalAlpha = 1;
+        for (const [p, s, col] of [[o.tp, 'Target', c.up], [o.sl, 'Stop', c.down], [o.entry, o.label, c.accent]]) { const y = Math.round(this.y(p)) + .5; g.strokeStyle = col; g.lineWidth = 1.2; g.setLineDash(o.open ? [] : [5, 4]); g.beginPath(); g.moveTo(x, y); g.lineTo(pw, y); g.stroke(); g.setLineDash([]); g.fillStyle = c.ink; g.textAlign = 'right'; this.halo(`${s} ${this.fmt(p)}`, pw - 8, y - 8); }
       }
     }
     halo(s, x, y) { const g = this.g; g.save(); g.setLineDash([]); g.globalAlpha = 1; g.lineWidth = 3; g.lineJoin = 'round'; g.strokeStyle = this.c.chart; g.strokeText(s, x, y); g.restore(); g.fillText(s, x, y); }
@@ -189,7 +200,7 @@
     remove() { if (this.sel < 0) return; this.keep(); this.draws.splice(this.sel, 1); this.sel = -1; this.saved(); }
     clear() { if (!this.draws.length) return; this.keep(); this.draws = []; this.sel = -1; this.saved(); }
     setTool(t) { this.tool = t; this.draft = null; this.sel = -1; this.box.dataset.tool = t; this.paint(); }
-    done() { const d = this.draft; this.draft = null; this.keep(); this.draws.push(d); this.sel = this.draws.length - 1; this.hooks.tool?.('cursor'); this.saved(); }
+    done() { const d = this.draft; this.draft = null; this.keep(); this.draws.push(d); this.hooks.tool?.('cursor'); this.sel = this.draws.length - 1; this.saved(); }
     addText(at, text) { if (!text) return; this.keep(); this.draws.push({ type: 'text', pts: [at], text }); this.saved(); }
 
     bind() {

@@ -51,6 +51,7 @@
     tool: setTool,
     start(k) { play(false); S.replay = true; chart.hold = true; moveTo(barEnd(S.tf, k)); chart.hold = false; setTool('cursor'); },
     grab() { play(false); },
+    frame: () => ticket(),
     slide(k) { moveTo(barEnd(S.tf, Math.max(0, Math.min(agg(S.tf).t.length - 1, k)))); },
     text(m, at) { const f = $('textForm'); f.hidden = false; f.style.left = Math.min(m.x, chart.pw - 215) + 'px'; f.style.top = Math.max(0, m.y - 16) + 'px'; f.at = at; setTimeout(() => $('textIn').focus()); }
   });
@@ -62,6 +63,7 @@
   function setTool(t) { chart.setTool(t); marks(); }
   function marks() { for (const b of $('tools').querySelectorAll('button')) { const t = b.dataset.t; if (['undo', 'del', 'clear'].includes(t)) continue; b.setAttribute('aria-pressed', t === 'magnet' ? chart.magnet : t in chart.show ? chart.show[t] : chart.tool === t); } $('replay').setAttribute('aria-pressed', chart.tool === 'replay'); $('sessions').setAttribute('aria-pressed', chart.show.sessions); }
   $('tools').onclick = e => { const t = e.target.closest('button')?.dataset.t; if (!t) return; if (t === 'undo') chart.undo(); else if (t === 'del') { if (chart.sel < 0) toast('Click a drawing to select it first.'); chart.remove(); } else if (t === 'clear') chart.clear(); else if (t === 'magnet') chart.magnet = !chart.magnet; else if (t in chart.show) { chart.show[t] = !chart.show[t]; chart.paint(); } else return setTool(t); marks(); };
+  $('tools').addEventListener('click', e => { if (S.replay && /^(long|short)$/.test(e.target.closest('button')?.dataset.t)) play(false); });
   $('sessions').onclick = () => { chart.show.sessions = !chart.show.sessions; if (chart.show.sessions && TF[S.tf] > 3600) toast('Sessions show on H1 and lower timeframes.'); marks(); chart.paint(); };
   setTool('cursor');
 
@@ -90,13 +92,14 @@
   $('speed').innerHTML = [1, 2, 3, 5, 10, 30].map(x => `<option value="${x}">${x}x</option>`).join(''); $('speed').value = 5;
   $('step').innerHTML = '<option value="">Step: chart TF</option>' + TFS.map(t => `<option value="${t}">Step: ${t}</option>`).join('');
   const stepTf = () => { const t = $('step').value || S.tf; return S.set && TF[t] < TF[S.set.tf] ? S.set.tf : t; };
-  function moveTo(i) { S.pos = Math.max(0, Math.min(S.set.bars.t.length - 1, i)); if (S.pos < S.set.bars.t.length - 1) S.replay = true; chart.replay = S.replay; chart.at(S.pos); clock(); replayBar(); }
+  // quiet: the move shows old candles again and is not time passing in the replay, so open trades stay as they are
+  function moveTo(i, quiet) { S.pos = Math.max(0, Math.min(S.set.bars.t.length - 1, i)); if (S.pos < S.set.bars.t.length - 1) S.replay = true; chart.replay = S.replay; chart.at(S.pos); clock(); if (S.replay && !quiet) manualTick(); replayBar(); }
   const barEnd = (tf, k) => { const a = agg(tf).i0; return (k + 1 < a.length ? a[k + 1] : S.set.bars.t.length) - 1; };
   function replayBar() {
     $('replayBar').hidden = !S.replay || !S.set; if (!S.replay || !S.set) return;
-    const n = S.set.bars.t.length; $('replayAt').max = n - 1; $('replayAt').value = S.pos; const p = parts(S.set.bars.t[S.pos], S.zone); $('replayTxt').textContent = `${p.y}-${p.m}-${p.d}`; $('replayAt').setAttribute('aria-valuetext', $('replayTxt').textContent);
+    const n = S.set.bars.t.length; $('replayAt').max = n - 1; $('replayAt').value = S.pos; const p = parts(S.set.bars.t[S.pos], S.zone); $('replayTxt').textContent = `${p.y}-${p.m}-${p.d}` + (strat()?.manual && S.result ? `, equity ${money(S.result.equity)}` : ''); $('replayAt').setAttribute('aria-valuetext', $('replayTxt').textContent);
   }
-  function endReplay() { play(false); S.replay = false; if (chart.tool === 'replay') setTool('cursor'); if (S.set) { moveTo(S.set.bars.t.length - 1); chart.toEnd(); } else replayBar(); }
+  function endReplay() { play(false); S.replay = false; if (chart.tool === 'replay') setTool('cursor'); if (S.set) { moveTo(S.set.bars.t.length - 1, true); chart.toEnd(); } else replayBar(); }
   function pickStart() { if (!S.set) return; play(false); setTool('replay'); toast('Click the candle to start from. Later candles stay hidden until you press play.'); }
   $('replay').innerHTML = svg('M5 4v16|M9 7l10 5-10 5z') + 'Replay';
   $('replay').onclick = () => chart.tool === 'replay' ? setTool('cursor') : pickStart();
@@ -108,7 +111,7 @@
     if (S.pos === n - 1) { play(false); toast('This is the end of the data.'); return; }
     moveTo(S.pos < end(k) ? end(k) : end(k + 1));
   }
-  function play(on) { clearInterval(S.playing); S.playing = on ? setInterval(() => step(1), 1000 / +$('speed').value) : 0; $('play').innerHTML = svg(on ? I.pause : I.play); $('play').setAttribute('aria-label', on ? 'Pause' : 'Play'); }
+  function play(on) { clearInterval(S.playing); S.playing = on ? setInterval(() => step(1), 1000 / +$('speed').value) : 0; $('play').innerHTML = svg(on ? I.pause : I.play); $('play').setAttribute('aria-label', on ? 'Pause' : 'Play'); if (!on && S.set && M.list.length) Store.set('man:' + S.set.id, M.list); }
   $('play').onclick = () => { if (!S.set) return; if (!S.playing && S.pos === S.set.bars.t.length - 1) return pickStart(); play(!S.playing); if (S.playing) step(1); }; $('stepBack').onclick = () => step(-1); $('stepFwd').onclick = () => step(1);
   $('speed').onchange = () => { if (S.playing) play(true); clock(); }; $('step').onchange = clock;
   $('goto').onchange = e => { const v = e.target.value; if (!v || !S.set) return; const t = toUtc(Date.parse(v + 'Z') / 1000, S.zone), a = S.set.bars.t; if (t < a[0] || t > a.at(-1)) toast(`This data runs from ${date(a[0])} to ${date(a.at(-1))}.`); moveTo(lastAtOrBefore(a, t)); chart.toEnd(); };
@@ -162,10 +165,12 @@
   // ---------- backtest and statistics ----------
   const own = Strategies.filter(s => !s.sample), samples = Strategies.filter(s => s.sample), opt = s => `<option value="${s.id}">${esc(s.name)}</option>`;
   $('strategy').innerHTML = '<option value="">Select Strategy</option>' + own.map(opt).join('') + `<optgroup label="To test the app">${samples.map(opt).join('')}</optgroup>`;
+  const MANUAL = { id: 'manual', name: 'Manual trades', manual: true, ready: true };
+  $('strategy').options[0].insertAdjacentHTML('afterend', '<option value="manual">Manual trades</option>');
   $('balance').innerHTML = '<option value="">Balance Amount</option>' + BALANCES.map(b => `<option value="${b}">$${b.toLocaleString('en-US')}</option>`).join('');
-  $('strategy').value = Strategies.some(s => s.id === S.strategy) ? S.strategy : ''; $('balance').value = BALANCES.includes(+S.balance) ? S.balance : '';
+  $('strategy').value = S.strategy === 'manual' || Strategies.some(s => s.id === S.strategy) ? S.strategy : ''; $('balance').value = BALANCES.includes(+S.balance) ? S.balance : '';
   $('strategy').onchange = $('balance').onchange = () => { Store.set('strategy', S.strategy = $('strategy').value); Store.set('balance', S.balance = $('balance').value); compute(); };
-  const strat = () => Strategies.find(s => s.id === $('strategy').value);
+  const strat = () => $('strategy').value === 'manual' ? MANUAL : Strategies.find(s => s.id === $('strategy').value);
 
   function compute() {
     const st = strat(), bal = +$('balance').value; S.result = null; S.month = ''; S.page = 0; chart.focus = null;
@@ -173,8 +178,9 @@
     else if (!st) S.why = 'Select a strategy to see its results on this data.';
     else if (!st.ready) S.why = `The rules for ${st.name} have not been added yet, so there are no results to show.`;
     else if (!bal) S.why = 'Choose a balance amount to run the backtest.';
+    else if (st.manual) { S.result = manualResult(bal); S.why = ''; }
     else try { const c = S.cfg; S.result = Engine.run(S.set, st, { balance: bal, risk: c.risk, basis: c.basis, spread: c.spread, fileSpread: c.fileSpread, pip: pipOf(S.set.symbol, S.set.bars.c[0]), point: 10 ** -S.set.digits }, S.agg); S.why = ''; } catch (e) { S.why = e.message; }
-    chart.trades = S.result?.trades || []; chart.paint(); drawStats(); if (view === 'journal') journal();
+    chart.trades = st?.manual && S.result ? [...S.result.trades, ...S.result.open.filter(t => t.open)] : S.result?.trades || []; chart.orders = st?.manual && S.result ? S.result.open : []; chart.paint(); drawStats(); replayBar(); if (view === 'journal') journal();
   }
   function drawStats() {
     const s = S.result?.stats || Engine.stats([], 1), t = (k, v, cls = '', tip = '') => `<div class="tile" title="${tip}"><span>${k}</span><b class="${cls}">${v}</b></div>`, m = x => num(x);
@@ -185,47 +191,135 @@
     ].join(''); drawRun();
   }
   function about() {
-    const c = S.cfg, s = S.set; return `<b>${esc(strat().name)}</b> on <b>${esc(s.symbol)} ${s.tf}</b>, ${range(s)}. Risk ${c.risk}% of ${c.basis === 'start' ? 'starting' : 'current'} balance, ${s.spread && c.fileSpread ? 'spread from the data' : `spread ${c.spread} pips`}.`;
+    const c = S.cfg, s = S.set; if (strat().manual) return `<b>Manual trades</b> on <b>${esc(s.symbol)}</b>, placed by hand in replay.`;
+    return `<b>${esc(strat().name)}</b> on <b>${esc(s.symbol)} ${s.tf}</b>, ${range(s)}. Risk ${c.risk}% of ${c.basis === 'start' ? 'starting' : 'current'} balance, ${s.spread && c.fileSpread ? 'spread from the data' : `spread ${c.spread} pips`}.`;
   }
   function drawRun() {
     const el = $('run'), r = S.result; if (!r) { el.innerHTML = `<p>${esc(S.why)}</p>`; return; }
+    if (strat().manual) return drawManual();
     const sample = strat().sample ? ' <span class="warn">Sample strategy, only for testing the app</span>' : '';
     if (!r.trades.length) { el.innerHTML = `<p>${about()}${sample}</p><p>No trades matched the rules.</p>`; return; }
+    el.innerHTML = `<p>${about()}${sample}</p>`; curve(el, r);
+  }
+  function curve(el, r) {
     const v = [r.balance, ...r.trades.map(t => t.bal)], lo = Math.min(...v), hi = Math.max(...v), y = x => 100 - (x - lo) / (hi - lo || 1) * 100, step = Math.max(1, Math.ceil(v.length / 1500));
     const pts = v.map((x, i) => [i, x]).filter(([i]) => i % step === 0 || i === v.length - 1);
-    el.innerHTML = `<p>${about()}${sample}</p><p id="eqText"></p><div class="eq" id="eq"><svg viewBox="0 0 ${v.length - 1} 100" preserveAspectRatio="none" role="img" aria-label="Balance after each trade"><path stroke="var(--line)" d="M0 ${y(r.balance)}H${v.length - 1}"/><path stroke="var(--accent)" d="M${pts.map(([i, x]) => i + ' ' + y(x).toFixed(2)).join('L')}"/><path id="eqX" stroke="var(--dim)" d=""/></svg></div>`;
+    el.insertAdjacentHTML('beforeend', `<p id="eqText"></p><div class="eq" id="eq"><svg viewBox="0 0 ${v.length - 1} 100" preserveAspectRatio="none" role="img" aria-label="Balance after each trade"><path stroke="var(--line)" d="M0 ${y(r.balance)}H${v.length - 1}"/><path stroke="var(--accent)" d="M${pts.map(([i, x]) => i + ' ' + y(x).toFixed(2)).join('L')}"/><path id="eqX" stroke="var(--dim)" d=""/></svg></div>`);
     const base = `Balance ${money(r.balance)} to <b>${money(v.at(-1))}</b>`; $('eqText').innerHTML = base;
     const q = $('eq'); q.onpointermove = e => { const b = q.getBoundingClientRect(), i = Math.max(0, Math.min(v.length - 1, Math.round((e.clientX - b.left) / b.width * (v.length - 1)))); $('eqX').setAttribute('d', `M${i} 0V100`); const t = r.trades[i - 1], p = t && parts(t.t1, S.zone); $('eqText').innerHTML = i ? `After trade ${i}, ${p.y}-${p.m}-${p.d}: <b>${money(v[i])}</b>` : `Start: <b>${money(v[0])}</b>`; };
     q.onpointerleave = () => { $('eqText').innerHTML = base; $('eqX').setAttribute('d', ''); };
   }
 
+  // ---------- trades placed by hand in replay ----------
+  // Only the orders are kept. What became of each one is worked out from the data, up to the last candle its owner has seen.
+  const M = { list: [], memo: new Map(), key: '' }, ix = t => lastAtOrBefore(S.set.bars.t, t);
+  const saveManual = () => { M.memo.clear(); Store.set('man:' + S.set.id, M.list); };
+  function loadManual() {
+    M.list = Store.get('man:' + S.set.id, []); M.memo.clear(); const left = M.list.filter(o => !['closed', 'cancelled'].includes(fate(o).state));
+    if (left.length) { S.pos = Math.max(...left.map(o => ix(o.seen))); S.replay = chart.replay = S.pos < S.set.bars.t.length - 1; } // carry on where the replay stopped
+  }
+  function costs(o) { return { fileSpread: o.fileSpread, spread: o.spread, pip: pipOf(S.set.symbol, S.set.bars.c[0]), point: 10 ** -S.set.digits }; }
+  const spreadAt = i => { const c = costs(S.cfg), s = S.set.bars.s; return c.fileSpread && s && s[i] >= 0 ? s[i] * c.point : c.spread * c.pip; };
+  function fate(o) {
+    let f = M.memo.get(o.id); if (!f) M.memo.set(o.id, f = Engine.follow({ ...o, events: o.ev.map(e => ({ i: ix(e.t), kind: e.kind })) }, S.set.bars, ix(o.t), costs(o)));
+    const seen = ix(o.seen), state = f.ci != null && f.ci <= seen ? 'cancelled' : f.fi == null || f.fi > seen ? 'pending' : f.xi != null && f.xi <= seen ? 'closed' : 'open';
+    return { ...f, seen, state };
+  }
+  function manualResult(balance) {
+    const b = S.set.bars, all = M.list.map(o => ({ o, f: fate(o) })).filter(x => x.f.state !== 'cancelled'), done = [], open = [];
+    for (const { o, f } of all.sort((x, y) => (x.f.state === 'pending') - (y.f.state === 'pending') || x.f.fi - y.f.fi)) {
+      const d = o.side === 'BUY' ? 1 : -1, wait = f.state === 'pending', bal = S.cfg.basis === 'current' ? balance + done.filter(t => t.i1 <= (wait ? Infinity : f.fi)).reduce((s, t) => s + t.pnl, 0) : balance;
+      const cash = bal * o.risk / 100, risk = Math.abs(f.entry - o.sl), end = f.state === 'closed', px = end ? f.exit : b.c[f.seen] + (d > 0 ? 0 : spreadAt(f.seen)), r = wait ? 0 : (px - f.entry) * d / risk;
+      const t = { id: o.id, side: o.side, entry: f.entry, sl: o.sl, tp: o.tp, exit: px, i0: wait ? ix(o.t) : f.fi, i1: end ? f.xi : Infinity, t0: b.t[wait ? ix(o.t) : f.fi], t1: end ? b.t[f.xi] : Infinity, r, cash, pnl: r * cash, pct: r * cash / balance * 100, remarks: '' };
+      if (end) done.push({ ...t, result: Math.abs(r) < 0.1 ? 'BE' : f.how === 'hand' ? 'CL' : r > 0 ? 'TP' : 'SL' });
+      else open.push({ ...t, sl: f.sl, open: !wait, result: '', label: `${o.side === 'BUY' ? 'Buy' : 'Sell'}${wait ? ' ' + o.type : ''}` });
+    }
+    let bal = balance; done.sort((x, y) => x.i1 - y.i1 || x.i0 - y.i0).forEach((t, i) => { t.n = i + 1; t.bal = bal += t.pnl; }); open.forEach((t, i) => t.n = done.length + i + 1);
+    const float = open.reduce((s, t) => s + t.pnl, 0); return { trades: done, open, stats: Engine.stats(done, balance), balance, now: bal, float, equity: bal + float };
+  }
+  // Time has moved on in the replay: let the trades that are still running see the new candles.
+  function manualTick() {
+    const now = S.set.bars.t[S.pos]; let moved = false, changed = false;
+    for (const o of M.list) { if (now <= o.seen) continue; const was = fate(o).state; if (was === 'closed' || was === 'cancelled') continue; o.seen = now; moved = true; const is = fate(o).state; if (is !== was) { changed = true; toast(is === 'open' ? `${o.side === 'BUY' ? 'Buy' : 'Sell'} ${o.type} filled at ${fate(o).entry.toFixed(S.set.digits)}.` : `Trade closed at ${fate(o).exit.toFixed(S.set.digits)}.`); } }
+    if (!moved) return; if (changed || !S.playing) Store.set('man:' + S.set.id, M.list); if (strat()?.manual) compute();
+  }
+  function act(id, kind) {
+    const o = M.list.find(x => x.id === id), f = fate(o); if (kind === 'be') { const d = o.side === 'BUY' ? 1 : -1, px = S.set.bars.c[f.seen] + (d > 0 ? 0 : spreadAt(f.seen)); if ((px - f.entry) * d <= 0) return toast('The trade has to be in profit before its stop can move to the entry.'); }
+    o.ev.push({ t: o.seen, kind }); saveManual(); compute();
+  }
+  function drawManual() {
+    const el = $('run'), r = S.result, d = S.set.digits, key = [S.set.id, S.zone, S.mode, S.cfg.basis, r.balance, ...r.open.map(t => t.id + t.open + t.sl), ...r.trades.map(t => t.id)].join('|');
+    const stat = [['Balance', money(r.now)], ['Open P/L', money(r.float, true), tone(r.float)], ['Equity', money(r.equity)]];
+    if (key === M.key && $('acct')) { $('acct').querySelectorAll('b').forEach((b, i) => { b.textContent = stat[i][1]; b.className = stat[i][2] || ''; }); r.open.forEach(t => { const c = $('pl-' + t.id); if (c && t.open) { c.textContent = `${money(t.pnl, true)} (${num(t.r, 2, true)}R)`; c.className = tone(t.pnl); } }); return; }
+    M.key = key;
+    el.innerHTML = `<div class="acct" id="acct">${stat.map(x => `<span>${x[0]} <b class="${x[2] || ''}">${x[1]}</b></span>`).join('')}<span class="grow"></span>${M.list.length ? '<button class="mini" data-act="clear">Clear manual trades</button>' : ''}</div>` +
+      (r.open.length ? `<div class="pos"><table><thead><tr>${['Trade', 'Entry', 'Stop', 'Target', 'Risk', 'P/L', ''].map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${r.open.map(t => `<tr><td>${t.label}</td><td>${t.entry.toFixed(d)}</td><td>${t.sl.toFixed(d)}</td><td>${t.tp.toFixed(d)}</td><td>${money(t.cash)}</td><td id="pl-${t.id}" class="${tone(t.pnl)}">${t.open ? `${money(t.pnl, true)} (${num(t.r, 2, true)}R)` : 'Waiting for its price'}</td><td>${t.open ? `<button class="mini" data-act="be" data-id="${t.id}">Stop to entry</button> <button class="mini" data-act="close" data-id="${t.id}">Close</button>` : `<button class="mini" data-act="cancel" data-id="${t.id}">Cancel</button>`}</td></tr>`).join('')}</tbody></table></div>` : `<p>${r.trades.length ? 'No open trades.' : 'No trades yet.'} Start a replay, pick Long position or Short position on the left, click the chart, then place the trade.</p>`);
+    if (r.trades.length) curve(el, r);
+  }
+  $('run').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; if (b.dataset.act !== 'clear') return act(b.dataset.id, b.dataset.act); if (b.textContent !== 'Confirm clear') { b.textContent = 'Confirm clear'; setTimeout(() => b.textContent = 'Clear manual trades', 4000); return; } M.list = []; saveManual(); compute(); });
+
+  // The order ticket for the long or short position that is selected on the chart.
+  const T = $('ticket'); let tFor = null;
+  function ticket() {
+    const w = chart.draws[chart.sel], on = !!w && (w.type === 'long' || w.type === 'short') && !!S.set; if (!on) { if (tFor) { tFor = null; T.hidden = true; } return; }
+    const buy = w.type === 'long', key = w.type + S.replay + !!+$('balance').value, d = S.set.digits, round = x => +x.toFixed(d), [e, tp, sl] = w.pts.map(p => round(p.p));
+    if (tFor !== key) {
+      tFor = key; T.hidden = false;
+      T.innerHTML = !S.replay ? `<h2>${buy ? 'Long' : 'Short'} position</h2><p>Start a replay to trade this position.</p><button class="btn go" id="tReplay">Start replay</button>`
+        : `<h2><span>${buy ? 'Long' : 'Short'} ${esc(S.set.symbol)}</span><span id="tRR"></span></h2><p>Stop<b id="tSl"></b></p><p>Target<b id="tTp"></b></p><label>Risk, %<input id="tRisk" type="number" min="0.01" max="100" step="0.1" value="${S.cfg.risk}"></label>` +
+        (+$('balance').value ? '<p>Amount at risk<b id="tCash"></b></p>' : `<label>Balance<select id="tBal"><option value="">Choose</option>${BALANCES.map(b => `<option value="${b}">$${b.toLocaleString('en-US')}</option>`).join('')}</select></label>`) +
+        `<button class="btn ${buy ? 'b' : 's'}" id="tNow"></button><button class="btn w" id="tWait"></button>`;
+      if (!S.replay) { $('tReplay').onclick = pickStart; return; }
+      $('tRisk').onchange = x => { const v = +x.target.value; if (v > 0 && v <= 100) { S.cfg.risk = v; Store.set('cfg', S.cfg); compute(); } x.target.value = S.cfg.risk; };
+      if ($('tBal')) $('tBal').onchange = x => { $('balance').value = x.target.value; $('balance').onchange(); };
+      $('tNow').onclick = () => place('market'); $('tWait').onclick = () => place('wait');
+    }
+    if (!S.replay) return;
+    const px = round(S.set.bars.c[S.pos] + (buy ? spreadAt(S.pos) : 0)), dir = buy ? 1 : -1, pip = chart.pip, ok = p => (p - sl) * dir > 0 && (tp - p) * dir > 0, bal = +$('balance').value, wait = (e < px) === buy ? 'limit' : 'stop';
+    const far = p => `${p.toFixed(d)} (${(Math.abs(p - e) / pip).toFixed(1)} pips)`, put = (id, s) => { if ($(id) && $(id).textContent !== s) $(id).textContent = s; };
+    put('tSl', far(sl)); put('tTp', far(tp)); put('tRR', `1:${(Math.abs(tp - e) / (Math.abs(e - sl) || 1e-9)).toFixed(2)}`);
+    if (bal) { const cash = (S.cfg.basis === 'current' ? manualResult(bal).now : bal) * S.cfg.risk / 100; put('tCash', money(cash)); }
+    put('tNow', `${buy ? 'Buy' : 'Sell'} now at ${px.toFixed(d)}`); put('tWait', `${buy ? 'Buy' : 'Sell'} ${wait} at ${e.toFixed(d)}`);
+    $('tNow').disabled = !bal || !ok(px); $('tWait').disabled = !bal || !ok(e) || e === px;
+    T.place = { side: buy ? 'BUY' : 'SELL', sl, tp, e, wait };
+  }
+  function place(how) {
+    const q = T.place, t = S.set.bars.t[S.pos], c = S.cfg;
+    M.list.push({ id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), side: q.side, type: how === 'market' ? 'market' : q.wait, entry: q.e, sl: q.sl, tp: q.tp, t, seen: t, risk: c.risk, fileSpread: c.fileSpread, spread: c.spread, ev: [] });
+    saveManual(); chart.remove(); if (!strat()?.manual) { $('strategy').value = 'manual'; $('strategy').onchange(); } else compute();
+    toast(how === 'market' ? 'Trade opened. Press play to see it run.' : 'Order placed. It opens when the price gets there.');
+  }
+
   // ---------- journal ----------
-  const F = { result: '', side: '' }, PAGE = 100, noteKey = t => `note:${S.set.id}|${strat().id}|${t.t0}`;
+  const F = { result: '', side: '' }, PAGE = 100, noteKey = t => `note:${S.set.id}|${strat().id}|${t.id || t.t0}`;
   const monthOf = t => { const p = parts(t.t0, S.zone); return `${p.y}-${p.m}`; }, NY = 'America/New_York';
   const filtered = () => S.result.trades.filter(t => (!F.result || t.result === F.result) && (!F.side || t.side === F.side) && (!S.month || monthOf(t) === S.month));
   const pct = x => `<span class="${tone(x)}">${num(x, 2, true)}</span>`;
   function journal() {
     const el = $('jBody'), r = S.result;
     if (!r) { el.innerHTML = `<div class="empty"><b>No trades yet</b><p>${esc(S.why)}</p><p>Every trade of a backtest is written here by date.</p><p><a href="#chart">Go to the chart</a></p></div>`; return; }
-    const s = r.stats, months = {}; for (const t of r.trades) { const m = months[monthOf(t)] ||= { p: 0, n: 0 }; m.p += t.pct; m.n++; }
+    if (strat().manual && !r.trades.length) { el.innerHTML = `<div class="empty"><b>No closed trades yet</b><p>Start a replay, draw a long or short position on the chart and place it. The trade is written here when it closes.</p><p><a href="#chart">Go to the chart</a></p></div>`; return; }
+    const s = r.stats, hand = strat().manual, months = {}; for (const t of r.trades) { const m = months[monthOf(t)] ||= { p: 0, n: 0 }; m.p += t.pct; m.n++; }
     const big = Math.max(...Object.values(months).map(m => Math.abs(m.p)), 0.01), MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     el.innerHTML = `<p style="margin-top:16px" class="dim">${about()}${strat().sample ? ' <span class="warn">Sample strategy, only for testing the app</span>' : ''}</p>
-      <div class="sum">${[['Trades', s.n], ['Target hit', s.wins, 'up'], ['Stop hit', s.losses, 'down'], ['Break even', s.be], ['Win rate', s.winRate.toFixed(1) + '%'], ['Net P/L', num(s.netPct, 2, true) + '%', tone(s.net)]].map(x => `<div><span>${x[0]}</span><b class="${x[2] || ''}">${x[1]}</b></div>`).join('')}</div>
+      <div class="sum">${[['Trades', s.n], [hand ? 'Won' : 'Target hit', s.wins, 'up'], [hand ? 'Lost' : 'Stop hit', s.losses, 'down'], ['Break even', s.be], ['Win rate', s.winRate.toFixed(1) + '%'], ['Net P/L', num(s.netPct, 2, true) + '%', tone(s.net)]].map(x => `<div><span>${x[0]}</span><b class="${x[2] || ''}">${x[1]}</b></div>`).join('')}</div>
       <div class="months" role="group" aria-label="Result by month, %">${Object.entries(months).map(([k, m]) => `<button data-m="${k}" aria-pressed="${S.month === k}" title="${m.n} trades"><em class="${tone(m.p)}">${num(m.p, 1, true)}</em><i class="${m.p >= 0 ? 'p' : 'l'}" style="height:${Math.abs(m.p) / big * 100}%"></i><u>${MN[+k.slice(5) - 1]} ${k.slice(2, 4)}</u></button>`).join('')}</div>
-      <div class="bar"><select id="fRes" aria-label="Result"><option value="">All results</option><option value="TP">TP</option><option value="SL">SL</option><option value="BE">BE</option></select><select id="fSide" aria-label="Bias"><option value="">Buy and sell</option><option value="BUY">Buy</option><option value="SELL">Sell</option></select><span id="jCount" class="dim"></span><span class="grow"></span><button class="btn" id="prev">Previous</button><button class="btn" id="next">Next</button><button class="btn" id="csv" ${downloads ? '' : 'hidden'}>Download CSV</button></div>
+      <div class="bar"><select id="fRes" aria-label="Result"><option value="">All results</option><option value="TP">TP</option><option value="SL">SL</option><option value="BE">BE</option>${hand ? '<option value="CL">CL, closed by hand</option>' : ''}</select><select id="fSide" aria-label="Bias"><option value="">Buy and sell</option><option value="BUY">Buy</option><option value="SELL">Sell</option></select><span id="jCount" class="dim"></span><span class="grow"></span><button class="btn" id="prev">Previous</button><button class="btn" id="next">Next</button><button class="btn" id="csv" ${downloads ? '' : 'hidden'}>Download CSV</button></div>
       <div class="sheet"><table><thead><tr>${['SN', 'Date', 'Day', 'Asset', 'Result', 'P/L %', 'P/L $', 'R', 'Bias', ...(S.zone === NY ? [] : [`Time (${zoneName(S.zone)})`]), 'NY time', 'Remarks', 'Open chart'].map(h => `<th class="${/^(SN|P|R$)/.test(h) ? 'r' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody id="rows"></tbody></table></div>`;
-    $('fRes').value = F.result; $('fSide').value = F.side; $('fRes').onchange = e => { F.result = e.target.value; S.page = 0; rows(); }; $('fSide').onchange = e => { F.side = e.target.value; S.page = 0; rows(); };
+    if (!hand && F.result === 'CL') F.result = ''; $('fRes').value = F.result; $('fSide').value = F.side; $('fRes').onchange = e => { F.result = e.target.value; S.page = 0; rows(); }; $('fSide').onchange = e => { F.side = e.target.value; S.page = 0; rows(); };
     el.querySelector('.months').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.month = S.month === b.dataset.m ? '' : b.dataset.m; S.page = 0; el.querySelectorAll('.months button').forEach(x => x.setAttribute('aria-pressed', x.dataset.m === S.month)); rows(); };
     $('prev').onclick = () => { S.page--; rows(); }; $('next').onclick = () => { S.page++; rows(); }; $('csv').onclick = saveCsv; rows();
   }
   function rows() {
     const all = filtered(), a = S.page * PAGE, list = all.slice(a, a + PAGE); $('prev').disabled = !S.page; $('next').disabled = a + PAGE >= all.length;
     $('jCount').textContent = all.length ? `${a + 1} to ${a + list.length} of ${all.length} trades` : 'No trades match';
-    $('rows').innerHTML = list.map(t => { const p = parts(t.t0, S.zone), n = parts(t.t0, NY); return `<tr><td class="r dim">${t.n}</td><td>${p.d}-${p.m}-${p.y}</td><td>${p.day}</td><td>${esc(S.set.symbol)}</td><td><span class="pill ${t.result}" ${t.result === 'END' ? 'title="Still open when the data ended"' : ''}>${t.result}</span></td><td class="r">${pct(t.pct)}</td><td class="r">${money(t.pnl, true, 2)}</td><td class="r">${num(t.r)}</td><td>${t.side}</td>${S.zone === NY ? '' : `<td>${p.H}:${p.M}</td>`}<td>${n.H}:${n.M}</td><td><input data-n="${t.n}" aria-label="Remarks for trade ${t.n}" value="${esc(Store.get(noteKey(t), t.remarks))}"></td><td>${['D1', 'H1', 'M15'].map(f => `<button class="open" data-n="${t.n}" data-f="${f}" ${TF[f] < TF[S.set.tf] ? 'disabled' : ''}>${f}</button>`).join('')}</td></tr>`; }).join('');
+    $('rows').innerHTML = list.map(t => { const p = parts(t.t0, S.zone), n = parts(t.t0, NY); return `<tr><td class="r dim">${t.n}</td><td>${p.d}-${p.m}-${p.y}</td><td>${p.day}</td><td>${esc(S.set.symbol)}</td><td><span class="pill ${t.result}" ${t.result === 'END' ? 'title="Still open when the data ended"' : t.result === 'CL' ? 'title="Closed by hand"' : ''}>${t.result}</span></td><td class="r">${pct(t.pct)}</td><td class="r">${money(t.pnl, true, 2)}</td><td class="r">${num(t.r)}</td><td>${t.side}</td>${S.zone === NY ? '' : `<td>${p.H}:${p.M}</td>`}<td>${n.H}:${n.M}</td><td><input data-n="${t.n}" aria-label="Remarks for trade ${t.n}" value="${esc(Store.get(noteKey(t), t.remarks))}"></td><td>${['D1', 'H1', 'M15'].map(f => `<button class="open" data-n="${t.n}" data-f="${f}" ${TF[f] < TF[S.set.tf] ? 'disabled' : ''}>${f}</button>`).join('')}${t.id ? `<button class="open del" data-id="${t.id}">Delete</button>` : ''}</td></tr>`; }).join('');
   }
   $('jBody').addEventListener('change', e => { if (e.target.matches('td input')) Store.set(noteKey(S.result.trades[e.target.dataset.n - 1]), e.target.value); });
-  $('jBody').addEventListener('click', e => { const b = e.target.closest('.open'); if (b) showTrade(S.result.trades[b.dataset.n - 1], b.dataset.f); });
-  function showTrade(t, f) { play(false); S.replay = false; moveTo(S.set.bars.t.length - 1); chart.focus = t; setTf(f, false); chart.bw = Math.max(4, Math.min(14, chart.pw / 100)); location.hash = 'chart'; show(); chart.size(); chart.center(chart.kOf(t.t0)); }
+  $('jBody').addEventListener('click', e => { const b = e.target.closest('.open'); if (b?.dataset.id) { if (b.textContent === 'Delete') { b.textContent = 'Confirm'; setTimeout(() => b.textContent = 'Delete', 4000); } else { M.list = M.list.filter(o => o.id !== b.dataset.id); saveManual(); compute(); } return; } if (b) showTrade(S.result.trades[b.dataset.n - 1], b.dataset.f); });
+  function showTrade(t, f) {
+    play(false); if (!S.replay || S.pos < t.i1) { S.replay = false; moveTo(S.set.bars.t.length - 1, true); }
+    chart.focus = t; setTf(f, false); chart.bw = Math.max(4, Math.min(14, chart.pw / 100)); location.hash = 'chart'; show(); chart.size(); chart.center(chart.kOf(t.t0)); }
   async function saveCsv() {
     const q = x => /[",\n]/.test(x) ? '"' + String(x).replace(/"/g, '""') + '"' : x;
     const out = [['SN', 'Date', 'Day', 'Asset', 'Result', 'P/L %', 'P/L $', 'R', 'Bias', `Time (${zoneName(S.zone)})`, 'NY time', 'Entry', 'Stop', 'Target', 'Exit', 'Balance', 'Remarks'], ...filtered().map(t => { const p = parts(t.t0, S.zone), n = parts(t.t0, NY), d = S.set.digits; let note = Store.get(noteKey(t), t.remarks); if (/^[=+\-@]/.test(note)) note = "'" + note; return [t.n, `${p.d}-${p.m}-${p.y}`, p.day, S.set.symbol, t.result, t.pct.toFixed(2), t.pnl.toFixed(2), t.r.toFixed(2), t.side, `${p.H}:${p.M}`, `${n.H}:${n.M}`, ...[t.entry, t.sl, t.tp, t.exit].map(x => x.toFixed(d)), t.bal.toFixed(2), note]; })];
@@ -246,7 +340,7 @@
       $('loadBar').hidden = true; $('loadText').textContent = `${s.symbol} could not be loaded. Reload the page to try again.`; return;
     }
     if (S.set && S.set !== s && S.set.saved) S.set.bars = null; // keep one large file in memory
-    S.set = s; S.agg = {}; S.pos = s.bars.t.length - 1; S.replay = chart.replay = false; replayBar(); s.from = s.bars.t[0]; s.to = s.bars.t.at(-1); Store.set('set', id);
+    S.set = s; S.agg = {}; S.pos = s.bars.t.length - 1; S.replay = chart.replay = false; loadManual(); s.from = s.bars.t[0]; s.to = s.bars.t.at(-1); Store.set('set', id);
     chart.b = null; chart.pip = pipOf(s.symbol, s.bars.c[0]); chart.baseSec = TF[s.tf]; chart.draws = Store.get('draw:' + id, []); chart.undoStack = []; chart.sel = -1;
     $('load').hidden = true; setTf(TF[S.tf] >= TF[s.tf] ? S.tf : s.tf, false); compute(); dataList();
   }
@@ -288,7 +382,7 @@
     const a = e.target.dataset.a, id = e.target.closest('.item')?.dataset.id; if (!a) return;
     if (a === 'open') { await useSet(id); location.hash = 'chart'; return; }
     if (e.target.textContent === 'Delete') { e.target.textContent = 'Confirm delete'; setTimeout(() => e.target.textContent = 'Delete', 4000); return; }
-    const was = S.set?.id === id; S.sets = S.sets.filter(s => s.id !== id); Store.dropData(id).catch(() => { }); try { localStorage.removeItem('aifx:draw:' + id); } catch { } if (was) S.sets.length ? await useSet(S.sets[0].id) : noData(); dataList();
+    const was = S.set?.id === id; S.sets = S.sets.filter(s => s.id !== id); Store.dropData(id).catch(() => { }); try { localStorage.removeItem('aifx:draw:' + id); localStorage.removeItem('aifx:man:' + id); } catch { } if (was) S.sets.length ? await useSet(S.sets[0].id) : noData(); dataList();
   };
   $('dataList').onchange = e => { const s = S.sets.find(x => x.id === e.target.closest('.item').dataset.id), v = e.target.value.trim().toUpperCase(); if (!v) { e.target.value = s.symbol; return; } s.symbol = v; const { bars, saved, ...meta } = s; Store.saveData(meta).catch(() => { }); if (s === S.set) { chart.pip = pipOf(v, s.bars.c[0]); head(); compute(); } };
   function dropzone(id, input, fn) { const d = $(id), i = $(input); i.onchange = () => { const f = [...i.files]; i.value = ''; if (f.length) fn(f); }; d.ondragover = e => { e.preventDefault(); d.classList.add('over'); }; d.ondragleave = () => d.classList.remove('over'); d.ondrop = e => { e.preventDefault(); d.classList.remove('over'); const f = [...e.dataTransfer.files]; if (f.length) fn(f); }; }

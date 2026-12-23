@@ -5,6 +5,43 @@
 (function (G) {
   const { TF, aggregate } = G.Core;
 
+  // Price at which a waiting limit or stop order fills inside a bar, or null.
+  function fillAt(ord, o, h, l, sp) {
+    const buy = ord.side === 'BUY', add = buy ? sp : 0, e = ord.entry, down = (ord.type === 'limit') === buy; // down: price has to fall to the entry
+    return (down ? l + add <= e : h + add >= e) ? (down ? Math.min(e, o + add) : Math.max(e, o + add)) : null;
+  }
+  // Price at which an open position leaves inside a bar, or null. `first` marks the bar a waiting order filled in:
+  // that bar opened before the fill, so its open is no exit price and its target cannot be trusted.
+  function exitAt(pos, o, h, l, sp, first) {
+    const x = pos.d > 0 ? 0 : sp, op = first ? pos.entry : o + x;
+    if (pos.d > 0 ? l <= pos.sl : h + x >= pos.sl) return pos.d > 0 ? Math.min(pos.sl, op) : Math.max(pos.sl, op);
+    if (!first && (pos.d > 0 ? h >= pos.tp : l + x <= pos.tp)) return pos.d > 0 ? Math.max(pos.tp, op) : Math.min(pos.tp, op);
+    return null;
+  }
+
+  // Follows one order placed by hand after bar `at` closed, to the end of its life.
+  // ord: { side, type, entry, sl, tp, events: [{ i, kind: 'close' | 'be' | 'cancel' }] }; an event acts at the close of bar i.
+  // Returns { fi, entry, xi, exit, how, sl, ci }: bars where it filled, ended or was cancelled, or null while that has not happened.
+  function follow(ord, b, at, cfg) {
+    const S = cfg.fileSpread && b.s, spAt = i => S && S[i] >= 0 ? S[i] * cfg.point : cfg.spread * cfg.pip, d = ord.side === 'BUY' ? 1 : -1;
+    const r = { fi: null, entry: ord.entry, xi: null, exit: null, how: null, sl: ord.sl, ci: null }, pos = { d, sl: ord.sl, tp: ord.tp, entry: ord.entry };
+    if (ord.type === 'market') { r.fi = at; r.entry = pos.entry = b.c[at] + (d > 0 ? spAt(at) : 0); }
+    for (let i = at; i < b.t.length; i++) {
+      const sp = spAt(i);
+      if (i > at) {
+        let first = false;
+        if (r.fi == null) { const p = fillAt(ord, b.o[i], b.h[i], b.l[i], sp); if (p != null) { r.fi = i; r.entry = pos.entry = p; first = true; } }
+        if (r.fi != null) { const p = exitAt(pos, b.o[i], b.h[i], b.l[i], sp, first); if (p != null) return { ...r, xi: i, exit: p, how: 'auto' }; }
+      }
+      for (const e of ord.events || []) if (e.i === i) {
+        if (e.kind === 'cancel' && r.fi == null) return { ...r, ci: i };
+        if (e.kind === 'close' && r.fi != null) return { ...r, xi: i, exit: b.c[i] + (d > 0 ? 0 : sp), how: 'hand' };
+        if (e.kind === 'be' && r.fi != null) r.sl = pos.sl = r.entry;
+      }
+    }
+    return r;
+  }
+
   function run(data, strat, cfg, cache = {}) {
     const b = data.bars, n = b.t.length;
     if (TF[data.tf] > TF[strat.tf]) throw new Error(`${strat.name} needs ${strat.tf} data or finer. This file has ${data.tf} bars.`);
@@ -35,16 +72,13 @@
         const buy = ord.side === 'BUY', add = buy ? sp : 0;
         if (!ord.type || ord.type === 'market') { open(ord, i, o + add); ord = null; }
         else {
-          const lo = l + add, hi = h + add, op = o + add, e = ord.entry;
-          const down = (ord.type === 'limit') === buy; // price has to fall to the entry
-          if (down ? lo <= e : hi >= e) { open(ord, i, down ? Math.min(e, op) : Math.max(e, op)); ord = null; }
+          const p = fillAt(ord, o, h, l, sp); if (p != null) { open(ord, i, p); ord = null; }
         }
       }
       if (pos) {
         const x = pos.d > 0 ? 0 : sp, first = pos.i0 === i && pos.pending;
-        const op = first ? pos.entry : o + x; // the open came before a pending fill, so it cannot be the exit
-        if (pos.d > 0 ? l <= pos.sl : h + x >= pos.sl) close(i, pos.d > 0 ? Math.min(pos.sl, op) : Math.max(pos.sl, op));
-        else if (!first && (pos.d > 0 ? h >= pos.tp : l + x <= pos.tp)) close(i, pos.d > 0 ? Math.max(pos.tp, op) : Math.min(pos.tp, op));
+        const p = exitAt(pos, o, h, l, sp, first);
+        if (p != null) close(i, p);
         else if (!first && pos.beAt && (pos.d > 0 ? h - pos.entry : pos.entry - l - x) >= pos.beAt * pos.risk) pos.sl = pos.d > 0 ? Math.max(pos.sl, pos.entry) : Math.min(pos.sl, pos.entry);
       }
       let closed = false;
@@ -79,5 +113,5 @@
       dd, ddPct, mw, ml, long: side('BUY'), short: side('SELL')
     };
   }
-  G.Engine = { run, stats };
+  G.Engine = { run, stats, follow };
 })(globalThis);

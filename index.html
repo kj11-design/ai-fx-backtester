@@ -39,6 +39,7 @@
   <section id="chart" class="chart">
     <canvas tabindex="0" aria-label="Price chart"></canvas>
     <div class="legend"><b id="lgName"></b><span id="lgBar"></span></div>
+    <div id="ticket" class="ticket" role="group" aria-label="Place a trade" hidden></div>
     <div id="replayBar" class="replaybar" hidden><input id="replayAt" type="range" min="0" step="1" aria-label="Replay position in the data"><span id="replayTxt"></span><button id="replayExit">Exit replay</button></div>
     <button id="toEnd" class="ic box" aria-label="Go to the latest bar"></button>
     <div id="load" class="load"><p id="loadText">Loading</p><progress id="loadBar" max="1" value="0"></progress><a id="loadUp" class="btn go" href="#upload-data" hidden>Upload data</a></div>

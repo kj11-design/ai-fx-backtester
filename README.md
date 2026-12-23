@@ -1,6 +1,6 @@
 # AI Fx Backtester
 
-A forex backtesting app that runs in the browser: candle chart with replay and drawing tools, strategy statistics, and a journal sheet that fills itself from the trades. There is no server and no build step.
+A forex backtesting app that runs in the browser: candle chart with replay and drawing tools, strategy statistics, and a journal sheet that fills itself from the trades. Strategies run automatically, or people replay the chart and place long and short trades by hand. There is no server and no build step.
 
 ## Run it
 
