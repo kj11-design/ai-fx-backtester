@@ -20,7 +20,7 @@ On GitHub Pages, choose *Deploy from a branch*, `main`, `/ (root)`.
 | `engine.js` | Runs a strategy over the data and works out the statistics |
 | `importer.js`, `worker.js` | Read MetaTrader, Dukascopy, CSV, Excel, JSON, Parquet and ZIP files |
 | `core.js`, `store.js` | Time zones and timeframes; what the browser remembers |
-| `data/eurusd-m1.json` | Optional built-in EURUSD M1 bars, not included here. Without it the app starts empty and asks for a price file |
+| `data/eurusd-m1.json` | Built-in EURUSD M1 bars, UTC |
 | `lib/` | fflate (MIT) and hyparquet with its compressors (MIT) |
 
 Files that people upload stay in their own browser. LC-2A, LC-1 and LC Swing Trading M15 show no results until their rules are written in `strategies.js`.
