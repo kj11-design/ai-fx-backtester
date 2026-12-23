@@ -50,46 +50,48 @@
     const trades = [], ctx = { bars: t => bars[t], last: t => last[t], symbol: data.symbol, pip: cfg.pip, trades };
     if (strat.init) strat.init(ctx);
     const fixed = cfg.spread * cfg.pip, S = cfg.fileSpread && b.s;
-    let bal = cfg.balance, pos = null, ord = null;
+    const max = strat.multi ? Infinity : 1, taken = new Set(); // multi: several trades at once, one per tag
+    let bal = cfg.balance, open = [], wait = [];
 
-    const open = (o, i, price) => {
+    const enter = (o, i, price) => {
       const d = o.side === 'BUY' ? 1 : -1, risk = (price - o.sl) * d;
       if (!(risk > 0)) return; // price already went past the stop
       const tp = o.tp != null ? o.tp : price + d * risk * o.rr;
       if (!((tp - price) * d > 0)) return;
-      pos = { side: o.side, d, entry: price, sl: o.sl, sl0: o.sl, tp, risk, i0: i, t0: b.t[i], beAt: o.beAt, remarks: o.remarks || '', tag: o.tag, money: (cfg.basis === 'current' ? bal : cfg.balance) * cfg.risk / 100, pending: o.type && o.type !== 'market' };
+      if (strat.multi) taken.add(o.tag);
+      open.push({ side: o.side, d, entry: price, sl: o.sl, sl0: o.sl, tp, risk, i0: i, t0: b.t[i], beAt: o.beAt, remarks: o.remarks || '', tag: o.tag, money: (cfg.basis === 'current' ? bal : cfg.balance) * cfg.risk / 100, pending: o.type && o.type !== 'market' });
     };
-    const close = (i, price, end) => {
+    const close = (pos, i, price, end) => {
       const r = (price - pos.entry) * pos.d / pos.risk, pnl = r * pos.money;
       bal += pnl;
       trades.push({ n: trades.length + 1, side: pos.side, entry: pos.entry, sl: pos.sl0, tp: pos.tp, exit: price, i0: pos.i0, i1: i, t0: pos.t0, t1: b.t[i], r, pnl, pct: pnl / cfg.balance * 100, bal, remarks: pos.remarks, tag: pos.tag, result: end ? 'END' : Math.abs(r) < 0.1 ? 'BE' : r > 0 ? 'TP' : 'SL' });
-      pos = null;
+      open = open.filter(p => p !== pos);
     };
 
     for (let i = 0; i < n && bal > 0; i++) {
       const sp = S && S[i] >= 0 ? S[i] * cfg.point : fixed, o = b.o[i], h = b.h[i], l = b.l[i];
-      if (ord && !pos) {
-        const buy = ord.side === 'BUY', add = buy ? sp : 0;
-        if (!ord.type || ord.type === 'market') { open(ord, i, o + add); ord = null; }
-        else {
-          const p = fillAt(ord, o, h, l, sp); if (p != null) { open(ord, i, p); ord = null; }
-        }
-      }
-      if (pos) {
+      if (wait.length && open.length < max) wait = wait.filter(ord => {
+        const buy = ord.side === 'BUY';
+        if (!ord.type || ord.type === 'market') { enter(ord, i, o + (buy ? sp : 0)); return false; }
+        const p = fillAt(ord, o, h, l, sp); if (p != null) { enter(ord, i, p); return false; }
+        return !(ord.tpCancels && (buy ? h >= ord.tp : l + sp <= ord.tp));
+      });
+      for (const pos of open) {
         const x = pos.d > 0 ? 0 : sp, first = pos.i0 === i && pos.pending;
         const p = exitAt(pos, o, h, l, sp, first);
-        if (p != null) close(i, p);
+        if (p != null) close(pos, i, p);
         else if (!first && pos.beAt && (pos.d > 0 ? h - pos.entry : pos.entry - l - x) >= pos.beAt * pos.risk) pos.sl = pos.d > 0 ? Math.max(pos.sl, pos.entry) : Math.min(pos.sl, pos.entry);
       }
       let closed = false;
       for (const t of tfs) { const s = bars[t].i0, k = last[t] + 1; if (k + 1 < s.length && s[k + 1] === i + 1) { last[t] = k; if (t === strat.tf) closed = true; } }
-      if (closed && !pos) {
-        if (ord && ord.expires != null && --ord.expires <= 0) ord = null;
+      if (closed && open.length < max) {
+        wait = wait.filter(ord => ord.expires == null || --ord.expires > 0);
         const next = strat.onBar(ctx);
-        if (next) ord = { ...next }; else if (next === false) ord = null;
+        if (strat.multi) wait = next.filter(o => !taken.has(o.tag));
+        else if (next) wait = [{ ...next }]; else if (next === false) wait = [];
       }
     }
-    if (pos) close(n - 1, b.c[n - 1] + (pos.d > 0 ? 0 : fixed), true);
+    for (const pos of open) close(pos, n - 1, b.c[n - 1] + (pos.d > 0 ? 0 : fixed), true);
     return { trades, stats: stats(trades, cfg.balance), balance: cfg.balance };
   }
 

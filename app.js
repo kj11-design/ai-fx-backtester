@@ -141,12 +141,12 @@
   toggle('zoneBtn', b => { openPop(b, `<input id="zoneFind" placeholder="Search a city" aria-label="Search a time zone" autocomplete="off"><div id="zoneRows">${zoneRows('')}</div>`); $('zoneFind').oninput = e => $('zoneRows').innerHTML = zoneRows(e.target.value.trim().toLowerCase()); });
   function setZone(z) { S.zone = chart.zone = z; Store.set('zone', z); $('goto').value = ''; closePop(); head(); chart.paint(); drawRun(); replayBar(); }
   toggle('setBtn', b => {
-    const c = S.cfg; openPop(b, `<h3>Backtest settings</h3><label>Risk per trade, %<input id="cRisk" type="number" min="0.01" max="100" step="0.1" value="${c.risk}"></label>
+    const c = S.cfg, own = strat()?.risk ? strat() : null; openPop(b, `<h3>Backtest settings</h3><label>Risk per trade, %<input id="cRisk" type="number" min="0.01" max="100" step="0.1" value="${riskOf(own)}">${own ? `<small>For ${esc(own.name)} only.</small>` : ''}</label>
       <label>Risk is a share of<select id="cBasis"><option value="start">Starting balance</option><option value="current">Current balance</option></select></label>
       <label class="c"><input id="cFile" type="checkbox" ${c.fileSpread ? 'checked' : ''}>Use the spread in the data</label>
       <label>Fixed spread, pips<input id="cSpread" type="number" min="0" max="1000" step="0.1" value="${c.spread}"><small>${S.set?.spread && c.fileSpread ? 'This data has its own spread, so the fixed one is not used.' : 'Used when the data has no spread.'}</small></label>`);
     $('cBasis').value = c.basis;
-    pop.querySelectorAll('input,select').forEach(x => x.onchange = () => { const r = +$('cRisk').value, s = +$('cSpread').value; if (r > 0 && r <= 100) c.risk = r; if (s >= 0) c.spread = s; $('cRisk').value = c.risk; $('cSpread').value = c.spread; c.basis = $('cBasis').value; c.fileSpread = $('cFile').checked; Store.set('cfg', c); compute(); });
+    pop.querySelectorAll('input,select').forEach(x => x.onchange = () => { const r = +$('cRisk').value, s = +$('cSpread').value; if (r > 0 && r <= 100) { if (own) (c.risks ||= {})[own.id] = r; else c.risk = r; } if (s >= 0) c.spread = s; $('cRisk').value = riskOf(own); $('cSpread').value = c.spread; c.basis = $('cBasis').value; c.fileSpread = $('cFile').checked; Store.set('cfg', c); compute(); });
   });
   $('min').onclick = () => { $('panel').classList.remove('max'); $('panel').classList.toggle('min'); }; $('max').onclick = () => { $('panel').classList.remove('min'); $('panel').classList.toggle('max'); };
 
@@ -172,6 +172,9 @@
   $('strategy').onchange = $('balance').onchange = () => { Store.set('strategy', S.strategy = $('strategy').value); Store.set('balance', S.balance = $('balance').value); compute(); };
   const strat = () => $('strategy').value === 'manual' ? MANUAL : Strategies.find(s => s.id === $('strategy').value);
 
+  // Some strategies come with their own risk. A change in the settings is then kept for that strategy alone.
+  const riskOf = st => S.cfg.risks?.[st?.id] ?? st?.risk ?? S.cfg.risk;
+
   function compute() {
     const st = strat(), bal = +$('balance').value; S.result = null; S.month = ''; S.page = 0; chart.focus = null;
     if (!S.set) S.why = 'Load some price data to begin.';
@@ -179,7 +182,7 @@
     else if (!st.ready) S.why = `${st.name} has no rules yet, so there are no results to show.`;
     else if (!bal) S.why = 'Choose a balance amount to run the backtest.';
     else if (st.manual) { S.result = manualResult(bal); S.why = ''; }
-    else try { const c = S.cfg; S.result = Engine.run(S.set, st, { balance: bal, risk: c.risk, basis: c.basis, spread: c.spread, fileSpread: c.fileSpread, pip: pipOf(S.set.symbol, S.set.bars.c[0]), point: 10 ** -S.set.digits }, S.agg); S.why = ''; } catch (e) { S.why = e.message; }
+    else try { const c = S.cfg; S.result = Engine.run(S.set, st, { balance: bal, risk: riskOf(st), basis: c.basis, spread: c.spread, fileSpread: c.fileSpread, pip: pipOf(S.set.symbol, S.set.bars.c[0]), point: 10 ** -S.set.digits }, S.agg); S.why = ''; } catch (e) { S.why = e.message; }
     chart.trades = st?.manual && S.result ? [...S.result.trades, ...S.result.open.filter(t => t.open)] : S.result?.trades || []; chart.orders = st?.manual && S.result ? S.result.open : []; chart.paint(); drawStats(); replayBar(); if (view === 'journal') journal();
   }
   function drawStats() {
@@ -192,7 +195,7 @@
   }
   function about() {
     const c = S.cfg, s = S.set; if (strat().manual) return `<b>Manual trades</b> on <b>${esc(s.symbol)}</b>, placed by hand in replay.`;
-    return `<b>${esc(strat().name)}</b> on <b>${esc(s.symbol)} ${s.tf}</b>, ${range(s)}. Risk ${c.risk}% of ${c.basis === 'start' ? 'starting' : 'current'} balance, ${s.spread && c.fileSpread ? 'spread from the data' : `spread ${c.spread} pips`}.`;
+    return `<b>${esc(strat().name)}</b> on <b>${esc(s.symbol)} ${s.tf}</b>, ${range(s)}. Risk ${riskOf(strat())}% of ${c.basis === 'start' ? 'starting' : 'current'} balance, ${s.spread && c.fileSpread ? 'spread from the data' : `spread ${c.spread} pips`}.`;
   }
   function drawRun() {
     const el = $('run'), r = S.result; if (!r) { el.innerHTML = `<p>${esc(S.why)}</p>`; return; }
