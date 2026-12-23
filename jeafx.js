@@ -33,7 +33,7 @@
         if (s.ok && leg.ok) {
           const entry = s.hi - FIB * (s.hi - s.p), sl = s.p - buffer;
           (out[i] ||= []).push({ side: d > 0 ? 'BUY' : 'SELL', type: 'limit', entry: entry * d, sl: sl * d, rr: RR, cancelAt: leg.top * d, tag: `${d}:${s.id}`,
-            remarks: leg.why, why: { low: leg.low * d, lowT: H.t[leg.lowI], top: leg.top * d, bosT: H.t[leg.bos], inT: L.t[s.i], inP: s.p * d, ref: s.ref * d, ibosT: L.t[s.bos], hi: s.hi * d } });
+            remarks: leg.why, turned: leg.turned, why: { low: leg.low * d, lowT: H.t[leg.lowI], top: leg.top * d, bosT: H.t[leg.bos], inT: L.t[s.i], inP: s.p * d, ref: s.ref * d, ibosT: L.t[s.bos], hi: s.hi * d } });
         }
       }
 
@@ -44,13 +44,13 @@
         if (leg && !leg.ok) { if (m === leg.bos + 1 && gap(H, leg.lowI, m)) leg.ok = true; else leg = null; }
         const e = breaks.get(m); if (!e) continue;
         let top = H.h[e.lowI]; for (let k = e.lowI; k <= m; k++) top = Math.max(top, H.h[k]);
-        leg = { low: H.l[e.lowI], lowI: e.lowI, bos: m, top, touch: false, in: null, ok: gap(H, e.lowI, m), why: hs.tr[m - 1] === 1 ? 'BOS with the trend' : 'BOS that turned the trend' };
+        leg = { low: H.l[e.lowI], lowI: e.lowI, bos: m, top, touch: false, in: null, ok: gap(H, e.lowI, m), turned: hs.tr[m - 1] !== 1, why: hs.tr[m - 1] === 1 ? 'BOS with the trend' : 'BOS that turned the trend' };
       }
     }
   }
 
   const strategy = (id, name, htf, ltf) => ({
-    id, name, ready: true, multi: true, risk: 1, tf: ltf, uses: [htf],
+    id, name, ready: true, multi: true, trend: true, risk: 1, tf: ltf, uses: [htf],
     init(ctx) {
       const L = ctx.bars(ltf), H = ctx.bars(htf), key = Object.keys(BUFFER).find(k => String(ctx.symbol).toUpperCase().includes(k)), buffer = (BUFFER[key] || 2) * ctx.pip; ctx.sig = {};
       scan(L, H, buffer, 1, ctx.sig); scan(mirror(L), mirror(H), buffer, -1, ctx.sig);

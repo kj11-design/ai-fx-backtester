@@ -87,7 +87,7 @@
       if (closed && open.length < max) {
         wait = wait.filter(ord => ord.expires == null || --ord.expires > 0);
         const next = strat.onBar(ctx);
-        if (strat.multi) wait = next.filter(o => !taken.has(o.tag));
+        if (strat.multi) wait = next.filter(o => !taken.has(o.tag) && !(cfg.trendOnly && o.turned));
         else if (next) wait = [{ ...next }]; else if (next === false) wait = [];
       }
     }

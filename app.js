@@ -174,15 +174,18 @@
 
   // Some strategies come with their own risk. A change in the settings is then kept for that strategy alone.
   const riskOf = st => S.cfg.risks?.[st?.id] ?? st?.risk ?? S.cfg.risk;
+  const trendOnly = st => !!(st?.trend && S.cfg.trend?.[st.id]); // kept for each strategy
+  $('trend').querySelector('input').onchange = e => { (S.cfg.trend ||= {})[strat().id] = e.target.checked; Store.set('cfg', S.cfg); compute(); };
 
   function compute() {
     const st = strat(), bal = +$('balance').value; S.result = null; S.month = ''; S.page = 0; chart.focus = null;
+    $('trend').hidden = !st?.trend; $('trend').querySelector('input').checked = trendOnly(st);
     if (!S.set) S.why = 'Load some price data to begin.';
     else if (!st) S.why = 'Select a strategy to see its results on this data.';
     else if (!st.ready) S.why = `${st.name} has no rules yet, so there are no results to show.`;
     else if (!bal) S.why = 'Choose a balance amount to run the backtest.';
     else if (st.manual) { S.result = manualResult(bal); S.why = ''; }
-    else try { const c = S.cfg; S.result = Engine.run(S.set, st, { balance: bal, risk: riskOf(st), basis: c.basis, spread: c.spread, fileSpread: c.fileSpread, pip: pipOf(S.set.symbol, S.set.bars.c[0]), point: 10 ** -S.set.digits }, S.agg); S.why = ''; } catch (e) { S.why = e.message; }
+    else try { const c = S.cfg; S.result = Engine.run(S.set, st, { balance: bal, risk: riskOf(st), trendOnly: trendOnly(st), basis: c.basis, spread: c.spread, fileSpread: c.fileSpread, pip: pipOf(S.set.symbol, S.set.bars.c[0]), point: 10 ** -S.set.digits }, S.agg); S.why = ''; } catch (e) { S.why = e.message; }
     chart.trades = st?.manual && S.result ? [...S.result.trades, ...S.result.open.filter(t => t.open)] : S.result?.trades || []; chart.orders = st?.manual && S.result ? S.result.open : []; chart.paint(); drawStats(); replayBar(); if (view === 'journal') journal();
   }
   function drawStats() {
@@ -195,7 +198,7 @@
   }
   function about() {
     const c = S.cfg, s = S.set; if (strat().manual) return `<b>Manual trades</b> on <b>${esc(s.symbol)}</b>, placed by hand in replay.`;
-    return `<b>${esc(strat().name)}</b> on <b>${esc(s.symbol)} ${s.tf}</b>, ${range(s)}. Risk ${riskOf(strat())}% of ${c.basis === 'start' ? 'starting' : 'current'} balance, ${s.spread && c.fileSpread ? 'spread from the data' : `spread ${c.spread} pips`}.`;
+    return `<b>${esc(strat().name)}</b> on <b>${esc(s.symbol)} ${s.tf}</b>, ${range(s)}.${trendOnly(strat()) ? ' Trend only.' : ''} Risk ${riskOf(strat())}% of ${c.basis === 'start' ? 'starting' : 'current'} balance, ${s.spread && c.fileSpread ? 'spread from the data' : `spread ${c.spread} pips`}.`;
   }
   function drawRun() {
     const el = $('run'), r = S.result; if (!r) { el.innerHTML = `<p>${esc(S.why)}</p>`; return; }

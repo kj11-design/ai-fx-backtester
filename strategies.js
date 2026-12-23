@@ -10,6 +10,7 @@
    Returning false cancels an order that is still waiting; null leaves it. ctx.trades holds the closed trades.
    multi: true lets several trades be open at once. onBar then runs on every bar and returns the list of all orders
    that should be waiting, each with its own tag; a tag that has been traded is not traded again.
+   trend: true (with multi) offers the Trend only switch, which leaves out the orders marked turned: true.
    risk: the strategy's own risk per trade in %, used until the user picks another in the settings.
    ctx.bars(tf) gives { t, o, h, l, c, v } arrays and ctx.last(tf) the last CLOSED bar in them,
    so a rule that reads up to ctx.last never sees the future.

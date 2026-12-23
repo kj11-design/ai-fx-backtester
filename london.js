@@ -18,19 +18,19 @@
         if (leg && !open && (leg.touch || leg.sent)) leg = null; // 0.7 was reached outside the session, or the session ended without a fill
       }
       const e = breaks.get(i);
-      if (e) { let top = b.h[e.lowI]; for (let k = e.lowI; k <= i; k++) top = Math.max(top, b.h[k]); leg = { id: ++id, low: b.l[e.lowI], lowI: e.lowI, bos: i, top, touch: false, sent: false, why: s.tr[i - 1] === 1 ? 'BOS with the trend' : 'BOS that turned the trend' }; }
+      if (e) { let top = b.h[e.lowI]; for (let k = e.lowI; k <= i; k++) top = Math.max(top, b.h[k]); leg = { id: ++id, low: b.l[e.lowI], lowI: e.lowI, bos: i, top, touch: false, sent: false, turned: s.tr[i - 1] !== 1, why: s.tr[i - 1] === 1 ? 'BOS with the trend' : 'BOS that turned the trend' }; }
       // 0.7 reached in the candle that closes at 02:00 still counts as before the session.
       if (leg && open && ny < FROM + 15 && leg.touch && !leg.sent) leg = null;
       if (leg && open) {
         leg.sent = true;
-        out[i] = [...out[i] || [], { side: d > 0 ? 'BUY' : 'SELL', type: 'limit', entry: (leg.top - FIB * (leg.top - leg.low)) * d, sl: (leg.low - buffer) * d, tp: leg.top * d, cancelAt: leg.touch ? leg.top * d : null, until: close + (TO - ny) * 60, tag: `${d}:${leg.id}`, remarks: leg.why,
+        out[i] = [...out[i] || [], { side: d > 0 ? 'BUY' : 'SELL', type: 'limit', entry: (leg.top - FIB * (leg.top - leg.low)) * d, sl: (leg.low - buffer) * d, tp: leg.top * d, cancelAt: leg.touch ? leg.top * d : null, until: close + (TO - ny) * 60, tag: `${d}:${leg.id}`, remarks: leg.why, turned: leg.turned,
           why: { low: leg.low * d, lowT: b.t[leg.lowI], top: leg.top * d, bosT: b.t[leg.bos] } }];
       }
     }
   }
 
   G.Strategies.splice(G.Strategies.findIndex(s => s.sample), 0, {
-    id: 'london-m15', name: 'London M15', ready: true, multi: true, risk: RISK, tf: 'M15', uses: [],
+    id: 'london-m15', name: 'London M15', ready: true, multi: true, trend: true, risk: RISK, tf: 'M15', uses: [],
     init(ctx) { const b = ctx.bars('M15'), z = BUFFER * ctx.pip; ctx.sig = {}; scan(b, z, 1, ctx.sig); scan(mirror(b), z, -1, ctx.sig); },
     onBar: ctx => ctx.sig[ctx.last('M15')] || []
   });
