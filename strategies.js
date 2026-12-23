@@ -9,7 +9,7 @@
    ctx.bars(tf) gives { t, o, h, l, c, v } arrays and ctx.last(tf) the last CLOSED bar in them,
    so a rule that reads up to ctx.last never sees the future.
 
-   ready:false keeps a strategy in the list with empty results: this public version does not include it. */
+   ready:false keeps a strategy in the list with empty results. The LC strategies are switched on by lc.js. */
 (function (G) {
   function ema(x, n) { const r = new Float64Array(x.length), k = 2 / (n + 1); r[0] = x[0]; for (let i = 1; i < x.length; i++) r[i] = r[i - 1] + (x[i] - r[i - 1]) * k; return r; }
   function atr(b, n) { const r = new Float64Array(b.c.length); r[0] = b.h[0] - b.l[0]; for (let i = 1; i < r.length; i++) { const tr = Math.max(b.h[i], b.c[i - 1]) - Math.min(b.l[i], b.c[i - 1]); r[i] = r[i - 1] + (tr - r[i - 1]) / Math.min(n, i + 1); } return r; }

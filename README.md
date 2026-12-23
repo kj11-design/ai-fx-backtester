@@ -17,10 +17,11 @@ On GitHub Pages, choose *Deploy from a branch*, `main`, `/ (root)`.
 | `app.js` | The page: replay, statistics, journal, uploads |
 | `chart.js` | The chart and drawing tools |
 | `strategies.js` | The strategies in the dropdown; the header explains the format |
+| `lc.js` | The rules for LC-2A, LC-1, LC-1 Swing, LC-2A Swing and LC-2B Swing |
 | `engine.js` | Runs a strategy over the data and works out the statistics |
 | `importer.js`, `worker.js` | Read MetaTrader, Dukascopy, CSV, Excel, JSON, Parquet and ZIP files |
 | `core.js`, `store.js` | Time zones and timeframes; what the browser remembers |
 | `data/eurusd-m1.json` | Built-in EURUSD M1 bars, UTC |
 | `lib/` | fflate (MIT) and hyparquet with its compressors (MIT) |
 
-Files that people upload stay in their own browser. LC-2A, LC-1, LC-1 Swing, LC-2A Swing and LC-2B Swing are private strategies: their rules are not in this repository, so they show no results here.
+Files that people upload stay in their own browser.
