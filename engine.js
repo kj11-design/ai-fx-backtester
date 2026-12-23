@@ -71,7 +71,7 @@
     for (let i = 0; i < n && bal > 0; i++) {
       const sp = S && S[i] >= 0 ? S[i] * cfg.point : fixed, o = b.o[i], h = b.h[i], l = b.l[i];
       if (wait.length && open.length < max) wait = wait.filter(ord => {
-        const buy = ord.side === 'BUY';
+        const buy = ord.side === 'BUY'; if (ord.until && b.t[i] >= ord.until) return false;
         if (!ord.type || ord.type === 'market') { enter(ord, i, o + (buy ? sp : 0)); return false; }
         const p = fillAt(ord, o, h, l, sp); if (p != null) { enter(ord, i, p); return false; }
         return !(ord.cancelAt != null && (buy ? h >= ord.cancelAt : l <= ord.cancelAt));

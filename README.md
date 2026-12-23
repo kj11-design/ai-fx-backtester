@@ -19,6 +19,7 @@ On GitHub Pages, choose *Deploy from a branch*, `main`, `/ (root)`.
 | `strategies.js` | The strategies in the dropdown; the header explains the format |
 | `lc.js` | The rules for LC-2A, LC-1, LC-1 Swing, LC-2A Swing and LC-2B Swing |
 | `jeafx.js` | The rules for JeaFX HTF and JeaFX LTF |
+| `london.js` | The rules for London M15 |
 | `engine.js` | Runs a strategy over the data and works out the statistics |
 | `importer.js`, `worker.js` | Read MetaTrader, Dukascopy, CSV, Excel, JSON, Parquet and ZIP files |
 | `core.js`, `store.js` | Time zones and timeframes; what the browser remembers |
