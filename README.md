@@ -23,4 +23,4 @@ On GitHub Pages, choose *Deploy from a branch*, `main`, `/ (root)`.
 | `data/eurusd-m1.json` | Built-in EURUSD M1 bars, UTC |
 | `lib/` | fflate (MIT) and hyparquet with its compressors (MIT) |
 
-Files that people upload stay in their own browser. LC-2A, LC-1, LC-1 Swing, LC-2A Swing and LC-2B Swing show no results until their rules are written in `strategies.js`.
+Files that people upload stay in their own browser. LC-2A, LC-1, LC-1 Swing, LC-2A Swing and LC-2B Swing are private strategies: their rules are not in this repository, so they show no results here.

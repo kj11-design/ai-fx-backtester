@@ -176,7 +176,7 @@
     const st = strat(), bal = +$('balance').value; S.result = null; S.month = ''; S.page = 0; chart.focus = null;
     if (!S.set) S.why = 'Load some price data to begin.';
     else if (!st) S.why = 'Select a strategy to see its results on this data.';
-    else if (!st.ready) S.why = `The rules for ${st.name} have not been added yet, so there are no results to show.`;
+    else if (!st.ready) S.why = `${st.name} is not available in this public version of the app, so there are no results to show.`;
     else if (!bal) S.why = 'Choose a balance amount to run the backtest.';
     else if (st.manual) { S.result = manualResult(bal); S.why = ''; }
     else try { const c = S.cfg; S.result = Engine.run(S.set, st, { balance: bal, risk: c.risk, basis: c.basis, spread: c.spread, fileSpread: c.fileSpread, pip: pipOf(S.set.symbol, S.set.bars.c[0]), point: 10 ** -S.set.digits }, S.agg); S.why = ''; } catch (e) { S.why = e.message; }

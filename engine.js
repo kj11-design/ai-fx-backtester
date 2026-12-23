@@ -47,9 +47,9 @@
     if (TF[data.tf] > TF[strat.tf]) throw new Error(`${strat.name} needs ${strat.tf} data or finer. This file has ${data.tf} bars.`);
     const tfs = [...new Set([strat.tf, ...(strat.uses || [])])].filter(t => TF[t] >= TF[data.tf]), bars = {}, last = {};
     for (const t of tfs) { bars[t] = cache[t] || (cache[t] = aggregate(b, t)); last[t] = -1; }
-    const ctx = { bars: t => bars[t], last: t => last[t], symbol: data.symbol, pip: cfg.pip };
+    const trades = [], ctx = { bars: t => bars[t], last: t => last[t], symbol: data.symbol, pip: cfg.pip, trades };
     if (strat.init) strat.init(ctx);
-    const fixed = cfg.spread * cfg.pip, S = cfg.fileSpread && b.s, trades = [];
+    const fixed = cfg.spread * cfg.pip, S = cfg.fileSpread && b.s;
     let bal = cfg.balance, pos = null, ord = null;
 
     const open = (o, i, price) => {
@@ -57,12 +57,12 @@
       if (!(risk > 0)) return; // price already went past the stop
       const tp = o.tp != null ? o.tp : price + d * risk * o.rr;
       if (!((tp - price) * d > 0)) return;
-      pos = { side: o.side, d, entry: price, sl: o.sl, sl0: o.sl, tp, risk, i0: i, t0: b.t[i], beAt: o.beAt, remarks: o.remarks || '', money: (cfg.basis === 'current' ? bal : cfg.balance) * cfg.risk / 100, pending: o.type && o.type !== 'market' };
+      pos = { side: o.side, d, entry: price, sl: o.sl, sl0: o.sl, tp, risk, i0: i, t0: b.t[i], beAt: o.beAt, remarks: o.remarks || '', tag: o.tag, money: (cfg.basis === 'current' ? bal : cfg.balance) * cfg.risk / 100, pending: o.type && o.type !== 'market' };
     };
     const close = (i, price, end) => {
       const r = (price - pos.entry) * pos.d / pos.risk, pnl = r * pos.money;
       bal += pnl;
-      trades.push({ n: trades.length + 1, side: pos.side, entry: pos.entry, sl: pos.sl0, tp: pos.tp, exit: price, i0: pos.i0, i1: i, t0: pos.t0, t1: b.t[i], r, pnl, pct: pnl / cfg.balance * 100, bal, remarks: pos.remarks, result: end ? 'END' : Math.abs(r) < 0.1 ? 'BE' : r > 0 ? 'TP' : 'SL' });
+      trades.push({ n: trades.length + 1, side: pos.side, entry: pos.entry, sl: pos.sl0, tp: pos.tp, exit: price, i0: pos.i0, i1: i, t0: pos.t0, t1: b.t[i], r, pnl, pct: pnl / cfg.balance * 100, bal, remarks: pos.remarks, tag: pos.tag, result: end ? 'END' : Math.abs(r) < 0.1 ? 'BE' : r > 0 ? 'TP' : 'SL' });
       pos = null;
     };
 
@@ -86,7 +86,7 @@
       if (closed && !pos) {
         if (ord && ord.expires != null && --ord.expires <= 0) ord = null;
         const next = strat.onBar(ctx);
-        if (next) ord = { ...next };
+        if (next) ord = { ...next }; else if (next === false) ord = null;
       }
     }
     if (pos) close(n - 1, b.c[n - 1] + (pos.d > 0 ? 0 : fixed), true);
