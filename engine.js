@@ -1,0 +1,83 @@
+/* Runs a strategy over base bars (M1 when available) and works out the statistics.
+   Prices in the data are bid prices: a buy opens at bid + spread and a sell closes at bid + spread.
+   With cfg.fileSpread the spread comes from each bar of the file (in points), otherwise it is fixed.
+   When a bar touches both the stop and the target, the stop is taken as hit first. */
+(function (G) {
+  const { TF, aggregate } = G.Core;
+
+  function run(data, strat, cfg, cache = {}) {
+    const b = data.bars, n = b.t.length;
+    if (TF[data.tf] > TF[strat.tf]) throw new Error(`${strat.name} needs ${strat.tf} data or finer. This file has ${data.tf} bars.`);
+    const tfs = [...new Set([strat.tf, ...(strat.uses || [])])].filter(t => TF[t] >= TF[data.tf]), bars = {}, last = {};
+    for (const t of tfs) { bars[t] = cache[t] || (cache[t] = aggregate(b, t)); last[t] = -1; }
+    const ctx = { bars: t => bars[t], last: t => last[t], symbol: data.symbol, pip: cfg.pip };
+    if (strat.init) strat.init(ctx);
+    const fixed = cfg.spread * cfg.pip, S = cfg.fileSpread && b.s, trades = [];
+    let bal = cfg.balance, pos = null, ord = null;
+
+    const open = (o, i, price) => {
+      const d = o.side === 'BUY' ? 1 : -1, risk = (price - o.sl) * d;
+      if (!(risk > 0)) return; // price already went past the stop
+      const tp = o.tp != null ? o.tp : price + d * risk * o.rr;
+      if (!((tp - price) * d > 0)) return;
+      pos = { side: o.side, d, entry: price, sl: o.sl, sl0: o.sl, tp, risk, i0: i, t0: b.t[i], beAt: o.beAt, remarks: o.remarks || '', money: (cfg.basis === 'current' ? bal : cfg.balance) * cfg.risk / 100, pending: o.type && o.type !== 'market' };
+    };
+    const close = (i, price, end) => {
+      const r = (price - pos.entry) * pos.d / pos.risk, pnl = r * pos.money;
+      bal += pnl;
+      trades.push({ n: trades.length + 1, side: pos.side, entry: pos.entry, sl: pos.sl0, tp: pos.tp, exit: price, i0: pos.i0, i1: i, t0: pos.t0, t1: b.t[i], r, pnl, pct: pnl / cfg.balance * 100, bal, remarks: pos.remarks, result: end ? 'END' : Math.abs(r) < 0.1 ? 'BE' : r > 0 ? 'TP' : 'SL' });
+      pos = null;
+    };
+
+    for (let i = 0; i < n && bal > 0; i++) {
+      const sp = S && S[i] >= 0 ? S[i] * cfg.point : fixed, o = b.o[i], h = b.h[i], l = b.l[i];
+      if (ord && !pos) {
+        const buy = ord.side === 'BUY', add = buy ? sp : 0;
+        if (!ord.type || ord.type === 'market') { open(ord, i, o + add); ord = null; }
+        else {
+          const lo = l + add, hi = h + add, op = o + add, e = ord.entry;
+          const down = (ord.type === 'limit') === buy; // price has to fall to the entry
+          if (down ? lo <= e : hi >= e) { open(ord, i, down ? Math.min(e, op) : Math.max(e, op)); ord = null; }
+        }
+      }
+      if (pos) {
+        const x = pos.d > 0 ? 0 : sp, first = pos.i0 === i && pos.pending;
+        const op = first ? pos.entry : o + x; // the open came before a pending fill, so it cannot be the exit
+        if (pos.d > 0 ? l <= pos.sl : h + x >= pos.sl) close(i, pos.d > 0 ? Math.min(pos.sl, op) : Math.max(pos.sl, op));
+        else if (!first && (pos.d > 0 ? h >= pos.tp : l + x <= pos.tp)) close(i, pos.d > 0 ? Math.max(pos.tp, op) : Math.min(pos.tp, op));
+        else if (!first && pos.beAt && (pos.d > 0 ? h - pos.entry : pos.entry - l - x) >= pos.beAt * pos.risk) pos.sl = pos.d > 0 ? Math.max(pos.sl, pos.entry) : Math.min(pos.sl, pos.entry);
+      }
+      let closed = false;
+      for (const t of tfs) { const s = bars[t].i0, k = last[t] + 1; if (k + 1 < s.length && s[k + 1] === i + 1) { last[t] = k; if (t === strat.tf) closed = true; } }
+      if (closed && !pos) {
+        if (ord && ord.expires != null && --ord.expires <= 0) ord = null;
+        const next = strat.onBar(ctx);
+        if (next) ord = { ...next };
+      }
+    }
+    if (pos) close(n - 1, b.c[n - 1] + (pos.d > 0 ? 0 : fixed), true);
+    return { trades, stats: stats(trades, cfg.balance), balance: cfg.balance };
+  }
+
+  function stats(tr, balance) {
+    const sum = a => a.reduce((s, x) => s + x.pnl, 0), n = tr.length;
+    const flat = x => x.result === 'BE', win = tr.filter(x => !flat(x) && x.pnl > 0), loss = tr.filter(x => !flat(x) && x.pnl < 0);
+    const net = sum(tr), gp = tr.reduce((s, x) => s + Math.max(0, x.pnl), 0), gl = tr.reduce((s, x) => s - Math.min(0, x.pnl), 0);
+    let peak = balance, dd = 0, ddPct = 0, w = 0, l = 0, mw = 0, ml = 0;
+    for (const x of tr) {
+      peak = Math.max(peak, x.bal); if (peak - x.bal > dd) dd = peak - x.bal; ddPct = Math.max(ddPct, (peak - x.bal) / peak * 100);
+      if (flat(x)) continue; // a break-even trade neither extends nor ends a streak
+      if (x.pnl > 0) { w++; l = 0; } else { l++; w = 0; }
+      mw = Math.max(mw, w); ml = Math.max(ml, l);
+    }
+    const side = s => { const a = tr.filter(x => x.side === s); return { n: a.length, win: a.length ? a.filter(x => !flat(x) && x.pnl > 0).length / a.length * 100 : 0 }; };
+    return {
+      n, wins: win.length, losses: loss.length, be: tr.filter(flat).length, winRate: n ? win.length / n * 100 : 0, net, netPct: net / balance * 100,
+      pf: n && gl > 0 ? gp / gl : null, exp: n ? net / n : 0, avgR: n ? tr.reduce((s, x) => s + x.r, 0) / n : null,
+      avgWin: win.length ? sum(win) / win.length : 0, avgLoss: loss.length ? sum(loss) / loss.length : 0,
+      maxWin: win.reduce((m, x) => Math.max(m, x.pnl), 0), maxLoss: loss.reduce((m, x) => Math.min(m, x.pnl), 0),
+      dd, ddPct, mw, ml, long: side('BUY'), short: side('SELL')
+    };
+  }
+  G.Engine = { run, stats };
+})(globalThis);

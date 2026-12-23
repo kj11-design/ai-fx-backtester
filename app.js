@@ -1,0 +1,298 @@
+/* The page: data choice, replay, statistics, journal and the two upload pages. */
+{
+  const { TF, aggregate, lastAtOrBefore, parts, pipOf, toUtc, offsetOf } = Core, $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const svg = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d.replace(/([^|]+)(\||$)/g, (m, p) => `<path d="${p}"${p.endsWith('h.01') ? ' stroke-width="4.5"' : ''}/>`)}</svg>`;
+  const I = {
+    menu: 'M4 7h16|M4 12h16|M4 17h16', back: 'M19 6l-7 6 7 6z|M12 6l-7 6 7 6z', fwd: 'M5 6l7 6-7 6z|M12 6l7 6-7 6z', play: 'M7 5l12 7-12 7z', pause: 'M8 5v14|M16 5v14',
+    palette: 'M12 3a9 9 0 1 0 0 18c1.6 0 2-1 1.6-2.200-.5-1.500.4-2.800 2-2.800H18a3 3 0 0 0 3-3.200C20.700 7 17 3 12 3z|M7.5 12h.01|M12 7.5h.01|M16.5 10h.01',
+    gear: 'M4 7h9|M18 7h2|M15.5 4.500v5|M4 17h2|M11 17h9|M8.500 14.500v5', end: 'M4 12h12|M11 7l5 5-5 5|M20 5v14', min: 'M6 18h12', max: 'M6 6h12v12H6z'
+  };
+  const TOOLS = [
+    ['cursor', 'Select and move', 'M6 3l12 9-6 1-3 6z'], 0,
+    ['trend', 'Trend line', 'M5 19L19 5|M4 20h.01|M20 4h.01'], ['ray', 'Ray', 'M5 19L21 3|M5 19h.01|M12 12h.01'], ['ext', 'Extended line', 'M3 21L21 3|M9 15h.01|M15 9h.01'], ['arrow', 'Arrow', 'M5 19L19 5|M11 5h8v8'], 0,
+    ['hline', 'Horizontal line', 'M3 12h18|M12 12h.01'], ['hray', 'Horizontal ray', 'M6 12h15|M5 10v4'], ['vline', 'Vertical line', 'M12 3v18'], 0,
+    ['rect', 'Rectangle', 'M4 7h16v10H4z'], ['channel', 'Parallel channel', 'M3 14L15 4|M9 20L21 10'], ['fib', 'Fibonacci retracement', 'M4 5h16|M4 10h16|M4 14h16|M4 19h16'], 0,
+    ['long', 'Long position', 'M4 5h16v8H4z|M4 13h16v6H4z|M12 11V7|M10 8.500L12 6.500l2 2'], ['short', 'Short position', 'M4 5h16v6H4z|M4 11h16v8H4z|M12 13v4|M10 15.500l2 2 2-2'], ['measure', 'Measure price and bars', 'M4 5v14|M20 5v14|M4 12h16|M7 9l-3 3 3 3|M17 9l3 3-3 3'], 0,
+    ['text', 'Text', 'M5 6V4h14v2|M12 4v16|M9 20h6'], ['brush', 'Brush', 'M4 19c4 1 5-2 7-6s4-8 8-8|M4 19h.01'], 0,
+    ['ema', 'Moving averages 20 and 50', 'M3 16c4 0 5-8 9-8s5 5 9 3|M3 20c5 0 8-5 18-5'], ['vol', 'Volume', 'M6 20v-6|M10 20V8|M14 20v-9|M18 20V4'], 0,
+    ['magnet', 'Snap to candle prices', 'M6 4v8a6 6 0 0 0 12 0V4|M6 8h4|M14 8h4|M10 4v8a2 2 0 0 0 4 0V4'], ['undo', 'Undo drawing', 'M8 5L4 9l4 4|M4 9h10a5 5 0 0 1 0 10h-4'], ['del', 'Delete selected drawing', 'M5 7h14|M9 7V4h6v3|M7 7l1 13h8l1-13'], ['clear', 'Remove all drawings', 'M5 5l14 14|M19 5L5 19']
+  ];
+  const BALANCES = [10000, 50000, 100000, 200000], TFS = Object.keys(TF);
+  const ZONES = [['utc', 'UTC'], ['America/New_York', 'New York'], ['Europe/London', 'London']];
+  const RENAMED = { 'Asia/Katmandu': 'Asia/Kathmandu', 'Asia/Calcutta': 'Asia/Kolkata', 'Asia/Saigon': 'Asia/Ho_Chi_Minh', 'Asia/Rangoon': 'Asia/Yangon', 'Europe/Kiev': 'Europe/Kyiv' };
+  let world = []; try { world = [...new Set([...Intl.supportedValuesOf('timeZone').map(z => RENAMED[z] || z), 'Asia/Kathmandu'])].filter(z => z !== 'UTC' && !ZONES.some(q => q[0] === z)).sort(); } catch { world = ['Asia/Kathmandu', 'Asia/Kolkata', 'Asia/Dubai', 'Asia/Tokyo', 'Asia/Singapore', 'Australia/Sydney']; }
+
+  const S = { sets: [], set: null, agg: {}, tf: 'M1', pos: 0, playing: 0, result: null, why: '', month: '', page: 0, docs: [],
+    zone: Store.get('zone', 'utc'), mode: Store.get('mode', 'dark'), strategy: Store.get('strategy', ''), balance: Store.get('balance', ''), cfg: { risk: 0.5, basis: 'start', fileSpread: true, spread: 1, ...Store.get('cfg', {}) } };
+  try { offsetOf(S.zone, 0); } catch { S.zone = 'utc'; }
+  document.documentElement.dataset.mode = S.mode;
+
+  // ---------- small helpers ----------
+  const zoneName = z => (ZONES.find(q => q[0] === z) || [, z.split('/').pop().replace(/_/g, ' ')])[1];
+  const gmt = z => { const o = offsetOf(z, Math.floor(Date.now() / 1000)) / 60, a = Math.abs(o); return `UTC${o < 0 ? '−' : '+'}${Math.floor(a / 60)}${a % 60 ? ':' + String(a % 60).padStart(2, '0') : ''}`; };
+  const money = (x, sign, d = Math.abs(x) >= 1e4 ? 0 : 2) => (x < 0 ? '−' : sign && x > 0 ? '+' : '') + '$' + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const num = (x, d = 2, sign) => (x < 0 ? '−' : sign && x > 0 ? '+' : '') + Math.abs(x).toFixed(d);
+  const tone = x => x > 0.004 ? 'up' : x < -0.004 ? 'down' : '';
+  const date = t => { const p = parts(t, 'utc'); return `${p.y}-${p.m}-${p.d}`; };
+  let toastT; const toast = s => { const t = $('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 4500); };
+
+  // ---------- popovers ----------
+  const pop = $('pop'); let popFor = null;
+  function openPop(btn, html, role) { pop.innerHTML = html; pop.hidden = false; popFor = btn; if (role) pop.setAttribute('role', role); else pop.removeAttribute('role'); const r = btn.getBoundingClientRect(); pop.style.left = Math.max(8, Math.min(innerWidth - 318, r.left)) + 'px'; pop.style.top = r.bottom + 6 + 'px'; pop.style.maxHeight = Math.min(440, innerHeight - r.bottom - 16) + 'px'; }
+  function closePop() { pop.hidden = true; popFor = null; $('symbol').setAttribute('aria-expanded', 'false'); }
+  document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && !popFor.contains(e.target)) closePop(); }, true);
+  const toggle = (id, fn) => $(id).onclick = () => popFor === $(id) ? closePop() : fn($(id));
+
+  // ---------- chart ----------
+  const chart = new Chart($('chart'), {
+    legend(p, q) { const d = S.set?.digits ?? 5; $('lgBar').innerHTML = [['Time', `${p.y}-${p.m}-${p.d}` + (S.tf === 'D1' ? '' : ` ${p.H}:${p.M}`)], ['Open', q.o.toFixed(d)], ['High', q.h.toFixed(d)], ['Low', q.l.toFixed(d)], ['Close', q.c.toFixed(d)], ['Volume', Math.round(q.v).toLocaleString('en-US')]].map(x => `<span>${x[0]}: ${x[1]}</span>`).join(''); },
+    draws(d) { if (S.set) Store.set('draw:' + S.set.id, d); },
+    tool: setTool,
+    text(m, at) { const f = $('textForm'); f.hidden = false; f.style.left = Math.min(m.x, chart.pw - 215) + 'px'; f.style.top = Math.max(0, m.y - 16) + 'px'; f.at = at; setTimeout(() => $('textIn').focus()); }
+  });
+  chart.zone = S.zone;
+  const endText = keep => { const f = $('textForm'); if (f.hidden) return; f.hidden = true; if (keep) chart.addText(f.at, $('textIn').value.trim()); $('textIn').value = ''; setTool('cursor'); };
+  $('textForm').onsubmit = e => { e.preventDefault(); endText(true); }; $('textIn').onblur = () => endText(true); $('textIn').onkeydown = e => { if (e.key === 'Escape') endText(false); };
+
+  $('tools').innerHTML = TOOLS.map(t => t ? `<button data-t="${t[0]}" title="${t[1]}" aria-label="${t[1]}">${svg(t[2])}</button>` : '<i></i>').join('');
+  function setTool(t) { chart.setTool(t); marks(); }
+  function marks() { for (const b of $('tools').querySelectorAll('button')) { const t = b.dataset.t; if (['undo', 'del', 'clear'].includes(t)) continue; b.setAttribute('aria-pressed', t === 'magnet' ? chart.magnet : t in chart.show ? chart.show[t] : chart.tool === t); } $('sessions').setAttribute('aria-pressed', chart.show.sessions); }
+  $('tools').onclick = e => { const t = e.target.closest('button')?.dataset.t; if (!t) return; if (t === 'undo') chart.undo(); else if (t === 'del') { if (chart.sel < 0) toast('Click a drawing to select it first.'); chart.remove(); } else if (t === 'clear') chart.clear(); else if (t === 'magnet') chart.magnet = !chart.magnet; else if (t in chart.show) { chart.show[t] = !chart.show[t]; chart.paint(); } else return setTool(t); marks(); };
+  $('sessions').onclick = () => { chart.show.sessions = !chart.show.sessions; if (chart.show.sessions && TF[S.tf] > 3600) toast('Sessions show on H1 and lower timeframes.'); marks(); chart.paint(); };
+  setTool('cursor');
+
+  const agg = tf => S.agg[tf] ||= aggregate(S.set.bars, tf);
+  function setTf(tf, keepPlace = true) {
+    if (!S.set || TF[tf] < TF[S.set.tf]) return;
+    const mid = keepPlace && chart.b ? chart.tOf(Math.min(chart.K, chart.right)) : null, atEnd = !chart.b || chart.right >= chart.K;
+    S.tf = tf; Store.set('tf', tf); chart.K = null; chart.data(agg(tf), S.set.bars, S.pos, S.set.digits);
+    if (mid == null || atEnd) chart.toEnd(); else { chart.right = chart.kOf(mid); chart.manual = null; chart.paint(); }
+    head();
+  }
+  function head() {
+    const s = S.set; if (document.activeElement !== $('symbol')) $('symbol').value = s?.symbol || '';
+    $('tfs').innerHTML = TFS.map(t => `<button data-tf="${t}" aria-pressed="${t === S.tf}" ${!s || TF[t] < TF[s.tf] ? 'disabled title="The data has no bars this fine"' : ''}>${t}</button>`).join('');
+    $('lgName').textContent = s ? `${s.symbol}, ${S.tf}` : ''; $('zoneBtn').textContent = zoneName(S.zone); clock();
+  }
+  function clock() {
+    if (!S.set) return; const t = S.set.bars.t[S.pos], p = parts(t, S.zone); $('now').textContent = `${p.day} ${p.y}-${p.m}-${p.d} ${p.H}:${p.M}`;
+    const min = +$('speed').value * TF[stepTf()] / 60; $('rate').textContent = `${$('speed').value}x (${min >= 60 ? +(min / 60).toFixed(1) + 'h' : min + 'm'}/s)`;
+  }
+  $('tfs').onclick = e => { const t = e.target.closest('button')?.dataset.tf; if (t) setTf(t); };
+  $('toEnd').onclick = () => chart.toEnd();
+
+  // ---------- replay ----------
+  for (const [id, d] of [['menuBtn', I.menu], ['stepBack', I.back], ['play', I.play], ['stepFwd', I.fwd], ['themeBtn', I.palette], ['setBtn', I.gear], ['toEnd', I.end], ['min', I.min], ['max', I.max]]) $(id).innerHTML = svg(d);
+  $('speed').innerHTML = [1, 2, 5, 10, 30].map(x => `<option value="${x}">${x}x</option>`).join(''); $('speed').value = 5;
+  $('step').innerHTML = '<option value="">Step: chart TF</option>' + TFS.map(t => `<option value="${t}">Step: ${t}</option>`).join('');
+  const stepTf = () => { const t = $('step').value || S.tf; return S.set && TF[t] < TF[S.set.tf] ? S.set.tf : t; };
+  function moveTo(i) { S.pos = Math.max(0, Math.min(S.set.bars.t.length - 1, i)); chart.at(S.pos); clock(); }
+  function step(dir) {
+    if (!S.set) return; const a = agg(stepTf()).i0, n = S.set.bars.t.length, k = lastAtOrBefore(a, S.pos), end = j => (j + 1 < a.length ? a[j + 1] : n) - 1;
+    if (dir < 0) { if (k > 0) moveTo(end(k - 1)); return; }
+    if (S.pos === n - 1) { play(false); toast('This is the end of the data. Step back or pick an earlier date to replay.'); return; }
+    moveTo(S.pos < end(k) ? end(k) : end(k + 1));
+  }
+  function play(on) { clearInterval(S.playing); S.playing = on ? setInterval(() => step(1), 1000 / +$('speed').value) : 0; $('play').innerHTML = svg(on ? I.pause : I.play); $('play').setAttribute('aria-label', on ? 'Pause' : 'Play'); }
+  $('play').onclick = () => { if (!S.set) return; play(!S.playing); if (S.playing) step(1); }; $('stepBack').onclick = () => step(-1); $('stepFwd').onclick = () => step(1);
+  $('speed').onchange = () => { if (S.playing) play(true); clock(); }; $('step').onchange = clock;
+  $('goto').onchange = e => { const v = e.target.value; if (!v || !S.set) return; const t = toUtc(Date.parse(v + 'Z') / 1000, S.zone), a = S.set.bars.t; if (t < a[0] || t > a.at(-1)) toast(`This data runs from ${date(a[0])} to ${date(a.at(-1))}.`); moveTo(lastAtOrBefore(a, t)); chart.toEnd(); };
+
+  // ---------- symbol box: type to search the data that is loaded ----------
+  const sym = $('symbol'); let hits = [], hi = 0;
+  const range = s => `${date(s.from)} to ${date(s.to)}`;
+  function listSymbols(q) {
+    q = q.trim().toUpperCase().replace(/[^A-Z0-9.]/g, ''); hits = S.sets.filter(s => s.symbol.toUpperCase().includes(q)); hi = 0; sym.setAttribute('aria-expanded', 'true');
+    openPop(sym, `<div id="symbolList" role="listbox" aria-label="Loaded data">` + (hits.length ? hits.map((s, i) => `<button class="o${i ? '' : ' on'}" role="option" tabindex="-1" data-set="${i}" aria-selected="${s === S.set}"><span>${esc(s.symbol)} ${s.tf}</span><small>${range(s)}</small></button>`).join('') : `<p>No data uploaded${q ? ` for ${esc(q)}` : ' yet'}.</p><a class="o" href="#upload-data">Upload data</a>`) + '</div>');
+  }
+  const pick = i => { const s = hits[i]; closePop(); sym.blur(); if (s) useSet(s.id); };
+  sym.onfocus = () => { sym.select(); listSymbols(''); }; sym.oninput = () => listSymbols(sym.value);
+  sym.onblur = () => setTimeout(() => { sym.value = S.set?.symbol || ''; if (popFor === sym && !pop.contains(document.activeElement)) closePop(); }, 180);
+  sym.onkeydown = e => { if (e.key === 'Escape') { closePop(); sym.blur(); } else if (e.key === 'Enter') { e.preventDefault(); if (hits.length) pick(hi); } else if (/^Arrow(Up|Down)$/.test(e.key) && hits.length) { e.preventDefault(); hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; pop.querySelectorAll('.o').forEach((b, i) => b.classList.toggle('on', i === hi)); } };
+  pop.addEventListener('mousedown', e => { if (e.target.closest('[data-set]')) e.preventDefault(); });
+  pop.addEventListener('click', e => {
+    const b = e.target.closest('.o'); if (!b) return;
+    if (b.dataset.set) pick(+b.dataset.set); else if (b.dataset.zone) setZone(b.dataset.zone); else if (b.dataset.mode) setMode(b.dataset.mode); else if (b.tagName === 'A') closePop();
+  });
+
+  // ---------- menu, theme, time zone, settings ----------
+  toggle('menuBtn', b => openPop(b, [['chart', 'Chart'], ['journal', 'Journal sheet'], ['upload-data', 'Upload data'], ['upload-strategy', 'Upload strategy']].map(x => `<a class="o" href="#${x[0]}">${x[1]}</a>`).join('')));
+  toggle('themeBtn', b => openPop(b, '<h3>Theme</h3>' + [['dark', 'Dark mode'], ['light', 'Light mode']].map(x => `<button class="o" data-mode="${x[0]}" aria-pressed="${S.mode === x[0]}">${x[1]}</button>`).join('')));
+  function setMode(m) { S.mode = m; Store.set('mode', m); document.documentElement.dataset.mode = m; chart.theme(); chart.paint(); drawRun(); closePop(); }
+  const zoneRows = q => { const row = z => `<button class="o" data-zone="${z}" aria-pressed="${S.zone === z}"><span>${esc(zoneName(z))}</span><small>${esc(z.includes('/') ? z.split('/')[0].replace(/_/g, ' ') + ', ' : '')}${gmt(z)}</small></button>`; const m = z => (zoneName(z) + ' ' + z).toLowerCase().replace(/_/g, ' ').includes(q); const a = ZONES.map(z => z[0]).filter(m), w = world.filter(m); return a.map(row).join('') + (a.length && w.length ? '<h3>All time zones</h3>' : '') + w.map(row).join('') || '<p>No time zone matches.</p>'; };
+  toggle('zoneBtn', b => { openPop(b, `<input id="zoneFind" placeholder="Search a city" aria-label="Search a time zone" autocomplete="off"><div id="zoneRows">${zoneRows('')}</div>`); $('zoneFind').oninput = e => $('zoneRows').innerHTML = zoneRows(e.target.value.trim().toLowerCase()); });
+  function setZone(z) { S.zone = chart.zone = z; Store.set('zone', z); $('goto').value = ''; closePop(); head(); chart.paint(); drawRun(); }
+  toggle('setBtn', b => {
+    const c = S.cfg; openPop(b, `<h3>Backtest settings</h3><label>Risk per trade, %<input id="cRisk" type="number" min="0.01" max="100" step="0.1" value="${c.risk}"></label>
+      <label>Risk is a share of<select id="cBasis"><option value="start">Starting balance</option><option value="current">Current balance</option></select></label>
+      <label class="c"><input id="cFile" type="checkbox" ${c.fileSpread ? 'checked' : ''}>Use the spread in the data</label>
+      <label>Fixed spread, pips<input id="cSpread" type="number" min="0" max="1000" step="0.1" value="${c.spread}"><small>${S.set?.spread && c.fileSpread ? 'This data has its own spread, so the fixed one is not used.' : 'Used when the data has no spread.'}</small></label>`);
+    $('cBasis').value = c.basis;
+    pop.querySelectorAll('input,select').forEach(x => x.onchange = () => { const r = +$('cRisk').value, s = +$('cSpread').value; if (r > 0 && r <= 100) c.risk = r; if (s >= 0) c.spread = s; $('cRisk').value = c.risk; $('cSpread').value = c.spread; c.basis = $('cBasis').value; c.fileSpread = $('cFile').checked; Store.set('cfg', c); compute(); });
+  });
+  $('min').onclick = () => { $('panel').classList.remove('max'); $('panel').classList.toggle('min'); }; $('max').onclick = () => { $('panel').classList.remove('min'); $('panel').classList.toggle('max'); };
+
+  // ---------- backtest and statistics ----------
+  const own = Strategies.filter(s => !s.sample), samples = Strategies.filter(s => s.sample), opt = s => `<option value="${s.id}">${esc(s.name)}</option>`;
+  $('strategy').innerHTML = '<option value="">Select Strategy</option>' + own.map(opt).join('') + `<optgroup label="To test the app">${samples.map(opt).join('')}</optgroup>`;
+  $('balance').innerHTML = '<option value="">Balance Amount</option>' + BALANCES.map(b => `<option value="${b}">$${b.toLocaleString('en-US')}</option>`).join('');
+  $('strategy').value = Strategies.some(s => s.id === S.strategy) ? S.strategy : ''; $('balance').value = BALANCES.includes(+S.balance) ? S.balance : '';
+  $('strategy').onchange = $('balance').onchange = () => { Store.set('strategy', S.strategy = $('strategy').value); Store.set('balance', S.balance = $('balance').value); compute(); };
+  const strat = () => Strategies.find(s => s.id === $('strategy').value);
+
+  function compute() {
+    const st = strat(), bal = +$('balance').value; S.result = null; S.month = ''; S.page = 0; chart.focus = null;
+    if (!S.set) S.why = 'Load some price data to begin.';
+    else if (!st) S.why = 'Select a strategy to see its results on this data.';
+    else if (!st.ready) S.why = `The rules for ${st.name} have not been added yet, so there are no results to show.`;
+    else if (!bal) S.why = 'Choose a balance amount to run the backtest.';
+    else try { const c = S.cfg; S.result = Engine.run(S.set, st, { balance: bal, risk: c.risk, basis: c.basis, spread: c.spread, fileSpread: c.fileSpread, pip: pipOf(S.set.symbol, S.set.bars.c[0]), point: 10 ** -S.set.digits }, S.agg); S.why = ''; } catch (e) { S.why = e.message; }
+    chart.trades = S.result?.trades || []; chart.paint(); drawStats(); if (view === 'journal') journal();
+  }
+  function drawStats() {
+    const s = S.result?.stats || Engine.stats([], 1), t = (k, v, cls = '', tip = '') => `<div class="tile" title="${tip}"><span>${k}</span><b class="${cls}">${v}</b></div>`, m = x => num(x);
+    $('tiles').innerHTML = [
+      t('Total trades', s.n), t('Win rate', s.winRate.toFixed(1) + '%', '', 'Winning trades as a share of all trades, break-even ones included'), t('Net P/L', `${money(s.net)} <span style="display:inline;color:inherit">${num(s.netPct)}%</span>`, tone(s.net)), t('Profit factor', s.pf == null ? '-' : s.pf.toFixed(2), '', 'Money won divided by money lost'),
+      t('Expectancy', money(s.exp), tone(s.exp), 'Average result per trade'), t('Avg R', s.avgR == null ? '-' : m(s.avgR), '', 'Average result as a multiple of the amount risked'), t('Avg win', money(s.avgWin), 'up'), t('Avg loss', money(s.avgLoss), 'down'),
+      t('Largest win', money(s.maxWin), 'up'), t('Largest loss', money(s.maxLoss), 'down'), t('Max drawdown', `${money(s.dd)} (${s.ddPct.toFixed(1)}%)`, '', 'Largest fall from a balance peak, on closed trades'), t('Win / loss streak', `${s.mw} / ${s.ml}`), t('Long (win %)', `${s.long.n} (${s.long.win.toFixed(0)}%)`), t('Short (win %)', `${s.short.n} (${s.short.win.toFixed(0)}%)`)
+    ].join(''); drawRun();
+  }
+  function about() {
+    const c = S.cfg, s = S.set; return `<b>${esc(strat().name)}</b> on <b>${esc(s.symbol)} ${s.tf}</b>, ${range(s)}. Risk ${c.risk}% of ${c.basis === 'start' ? 'starting' : 'current'} balance, ${s.spread && c.fileSpread ? 'spread from the data' : `spread ${c.spread} pips`}.`;
+  }
+  function drawRun() {
+    const el = $('run'), r = S.result; if (!r) { el.innerHTML = `<p>${esc(S.why)}</p>`; return; }
+    const sample = strat().sample ? ' <span class="warn">Sample strategy, only for testing the app</span>' : '';
+    if (!r.trades.length) { el.innerHTML = `<p>${about()}${sample}</p><p>No trades matched the rules.</p>`; return; }
+    const v = [r.balance, ...r.trades.map(t => t.bal)], lo = Math.min(...v), hi = Math.max(...v), y = x => 100 - (x - lo) / (hi - lo || 1) * 100, step = Math.max(1, Math.ceil(v.length / 1500));
+    const pts = v.map((x, i) => [i, x]).filter(([i]) => i % step === 0 || i === v.length - 1);
+    el.innerHTML = `<p>${about()}${sample}</p><p id="eqText"></p><div class="eq" id="eq"><svg viewBox="0 0 ${v.length - 1} 100" preserveAspectRatio="none" role="img" aria-label="Balance after each trade"><path stroke="var(--line)" d="M0 ${y(r.balance)}H${v.length - 1}"/><path stroke="var(--accent)" d="M${pts.map(([i, x]) => i + ' ' + y(x).toFixed(2)).join('L')}"/><path id="eqX" stroke="var(--dim)" d=""/></svg></div>`;
+    const base = `Balance ${money(r.balance)} to <b>${money(v.at(-1))}</b>`; $('eqText').innerHTML = base;
+    const q = $('eq'); q.onpointermove = e => { const b = q.getBoundingClientRect(), i = Math.max(0, Math.min(v.length - 1, Math.round((e.clientX - b.left) / b.width * (v.length - 1)))); $('eqX').setAttribute('d', `M${i} 0V100`); const t = r.trades[i - 1], p = t && parts(t.t1, S.zone); $('eqText').innerHTML = i ? `After trade ${i}, ${p.y}-${p.m}-${p.d}: <b>${money(v[i])}</b>` : `Start: <b>${money(v[0])}</b>`; };
+    q.onpointerleave = () => { $('eqText').innerHTML = base; $('eqX').setAttribute('d', ''); };
+  }
+
+  // ---------- journal ----------
+  const F = { result: '', side: '' }, PAGE = 100, noteKey = t => `note:${S.set.id}|${strat().id}|${t.t0}`;
+  const monthOf = t => { const p = parts(t.t0, S.zone); return `${p.y}-${p.m}`; }, NY = 'America/New_York';
+  const filtered = () => S.result.trades.filter(t => (!F.result || t.result === F.result) && (!F.side || t.side === F.side) && (!S.month || monthOf(t) === S.month));
+  const pct = x => `<span class="${tone(x)}">${num(x, 2, true)}</span>`;
+  function journal() {
+    const el = $('jBody'), r = S.result;
+    if (!r) { el.innerHTML = `<div class="empty"><b>No trades yet</b><p>${esc(S.why)}</p><p>Every trade of a backtest is written here by date.</p><p><a href="#chart">Go to the chart</a></p></div>`; return; }
+    const s = r.stats, months = {}; for (const t of r.trades) { const m = months[monthOf(t)] ||= { p: 0, n: 0 }; m.p += t.pct; m.n++; }
+    const big = Math.max(...Object.values(months).map(m => Math.abs(m.p)), 0.01), MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    el.innerHTML = `<p style="margin-top:16px" class="dim">${about()}${strat().sample ? ' <span class="warn">Sample strategy, only for testing the app</span>' : ''}</p>
+      <div class="sum">${[['Trades', s.n], ['Target hit', s.wins, 'up'], ['Stop hit', s.losses, 'down'], ['Break even', s.be], ['Win rate', s.winRate.toFixed(1) + '%'], ['Net P/L', num(s.netPct, 2, true) + '%', tone(s.net)]].map(x => `<div><span>${x[0]}</span><b class="${x[2] || ''}">${x[1]}</b></div>`).join('')}</div>
+      <div class="months" role="group" aria-label="Result by month, %">${Object.entries(months).map(([k, m]) => `<button data-m="${k}" aria-pressed="${S.month === k}" title="${m.n} trades"><em class="${tone(m.p)}">${num(m.p, 1, true)}</em><i class="${m.p >= 0 ? 'p' : 'l'}" style="height:${Math.abs(m.p) / big * 100}%"></i><u>${MN[+k.slice(5) - 1]} ${k.slice(2, 4)}</u></button>`).join('')}</div>
+      <div class="bar"><select id="fRes" aria-label="Result"><option value="">All results</option><option value="TP">TP</option><option value="SL">SL</option><option value="BE">BE</option></select><select id="fSide" aria-label="Bias"><option value="">Buy and sell</option><option value="BUY">Buy</option><option value="SELL">Sell</option></select><span id="jCount" class="dim"></span><span class="grow"></span><button class="btn" id="prev">Previous</button><button class="btn" id="next">Next</button><button class="btn" id="csv" ${downloads ? '' : 'hidden'}>Download CSV</button></div>
+      <div class="sheet"><table><thead><tr>${['SN', 'Date', 'Day', 'Asset', 'Result', 'P/L %', 'P/L $', 'R', 'Bias', ...(S.zone === NY ? [] : [`Time (${zoneName(S.zone)})`]), 'NY time', 'Remarks', 'Open chart'].map(h => `<th class="${/^(SN|P|R$)/.test(h) ? 'r' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody id="rows"></tbody></table></div>`;
+    $('fRes').value = F.result; $('fSide').value = F.side; $('fRes').onchange = e => { F.result = e.target.value; S.page = 0; rows(); }; $('fSide').onchange = e => { F.side = e.target.value; S.page = 0; rows(); };
+    el.querySelector('.months').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.month = S.month === b.dataset.m ? '' : b.dataset.m; S.page = 0; el.querySelectorAll('.months button').forEach(x => x.setAttribute('aria-pressed', x.dataset.m === S.month)); rows(); };
+    $('prev').onclick = () => { S.page--; rows(); }; $('next').onclick = () => { S.page++; rows(); }; $('csv').onclick = saveCsv; rows();
+  }
+  function rows() {
+    const all = filtered(), a = S.page * PAGE, list = all.slice(a, a + PAGE); $('prev').disabled = !S.page; $('next').disabled = a + PAGE >= all.length;
+    $('jCount').textContent = all.length ? `${a + 1} to ${a + list.length} of ${all.length} trades` : 'No trades match';
+    $('rows').innerHTML = list.map(t => { const p = parts(t.t0, S.zone), n = parts(t.t0, NY); return `<tr><td class="r dim">${t.n}</td><td>${p.d}-${p.m}-${p.y}</td><td>${p.day}</td><td>${esc(S.set.symbol)}</td><td><span class="pill ${t.result}" ${t.result === 'END' ? 'title="Still open when the data ended"' : ''}>${t.result}</span></td><td class="r">${pct(t.pct)}</td><td class="r">${money(t.pnl, true, 2)}</td><td class="r">${num(t.r)}</td><td>${t.side}</td>${S.zone === NY ? '' : `<td>${p.H}:${p.M}</td>`}<td>${n.H}:${n.M}</td><td><input data-n="${t.n}" aria-label="Remarks for trade ${t.n}" value="${esc(Store.get(noteKey(t), t.remarks))}"></td><td>${['D1', 'H1', 'M15'].map(f => `<button class="open" data-n="${t.n}" data-f="${f}" ${TF[f] < TF[S.set.tf] ? 'disabled' : ''}>${f}</button>`).join('')}</td></tr>`; }).join('');
+  }
+  $('jBody').addEventListener('change', e => { if (e.target.matches('td input')) Store.set(noteKey(S.result.trades[e.target.dataset.n - 1]), e.target.value); });
+  $('jBody').addEventListener('click', e => { const b = e.target.closest('.open'); if (b) showTrade(S.result.trades[b.dataset.n - 1], b.dataset.f); });
+  function showTrade(t, f) { play(false); moveTo(S.set.bars.t.length - 1); chart.focus = t; setTf(f, false); chart.bw = Math.max(4, Math.min(14, chart.pw / 100)); location.hash = 'chart'; show(); chart.size(); chart.center(chart.kOf(t.t0)); }
+  async function saveCsv() {
+    const q = x => /[",\n]/.test(x) ? '"' + String(x).replace(/"/g, '""') + '"' : x;
+    const out = [['SN', 'Date', 'Day', 'Asset', 'Result', 'P/L %', 'P/L $', 'R', 'Bias', `Time (${zoneName(S.zone)})`, 'NY time', 'Entry', 'Stop', 'Target', 'Exit', 'Balance', 'Remarks'], ...filtered().map(t => { const p = parts(t.t0, S.zone), n = parts(t.t0, NY), d = S.set.digits; let note = Store.get(noteKey(t), t.remarks); if (/^[=+\-@]/.test(note)) note = "'" + note; return [t.n, `${p.d}-${p.m}-${p.y}`, p.day, S.set.symbol, t.result, t.pct.toFixed(2), t.pnl.toFixed(2), t.r.toFixed(2), t.side, `${p.H}:${p.M}`, `${n.H}:${n.M}`, ...[t.entry, t.sl, t.tp, t.exit].map(x => x.toFixed(d)), t.bal.toFixed(2), note]; })];
+    try { await downloads.save({ filename: `journal-${S.set.symbol}-${strat().id}.csv`, data: out.map(r => r.map(q).join(',')).join('\r\n') }); } catch { toast('The file was not saved.'); }
+  }
+  let downloads = window.claude ? null : { // on an ordinary website the browser saves the file itself
+    async save({ filename, data }) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + data], { type: 'text/csv' })); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
+  };
+  window.claude?.use?.('downloads').then(d => { downloads = d; const b = $('csv'); if (d && b) b.hidden = false; }, () => { });
+
+  // ---------- data ----------
+  async function useSet(id) {
+    const s = S.sets.find(x => x.id === id); if (!s || s === S.set) return; play(false);
+    try {
+      if (!s.bars) { $('load').hidden = false; $('loadBar').hidden = false; $('loadUp').hidden = true; $('loadText').textContent = `Loading ${s.symbol}`; s.bars = s.builtin ? await builtin(p => $('loadBar').value = p) : await Store.bars(id); if (!s.bars) throw 0; }
+    } catch (e) {
+      if (e.message === '404') { S.sets = S.sets.filter(x => x !== s); if (S.sets.length) return useSet(S.sets[0].id); return noData(); } // this copy of the app has no built-in data
+      $('loadBar').hidden = true; $('loadText').textContent = `${s.symbol} could not be loaded. Reload the page to try again.`; return;
+    }
+    if (S.set && S.set !== s && S.set.saved) S.set.bars = null; // keep one large file in memory
+    S.set = s; S.agg = {}; S.pos = s.bars.t.length - 1; s.from = s.bars.t[0]; s.to = s.bars.t.at(-1); Store.set('set', id);
+    chart.b = null; chart.pip = pipOf(s.symbol, s.bars.c[0]); chart.baseSec = TF[s.tf]; chart.draws = Store.get('draw:' + id, []); chart.undoStack = []; chart.sel = -1;
+    $('load').hidden = true; setTf(TF[S.tf] >= TF[s.tf] ? S.tf : s.tf, false); compute(); dataList();
+  }
+  function noData() {
+    S.set = null; S.agg = {}; chart.b = null; $('load').hidden = false; $('loadBar').hidden = true; $('loadUp').hidden = false; $('loadText').textContent = 'Add a price file from MetaTrader, Dukascopy or another source to see its chart.';
+    $('now').textContent = ''; head(); compute(); dataList();
+  }
+  // The built-in EURUSD file holds whole-number steps from bar to bar, which makes it small.
+  async function builtin(progress) {
+    const r = await fetch('data/eurusd-m1.json'); if (!r.ok) throw new Error(r.status);
+    const rd = r.body.getReader(), got = []; let n = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; got.push(value); n += value.length; progress(Math.min(1, n / 3405606)); }
+    const text = atob(JSON.parse(await new Blob(got).text()).parquet), raw = await readParquet(Uint8Array.from(text, c => c.charCodeAt(0)).buffer), m = raw.length, b = {}; for (const k of ['t', 'o', 'h', 'l', 'c', 'v', 's']) b[k] = new Float64Array(m);
+    let t = 0, pc = 0; for (let i = 0; i < m; i++) { const q = raw[i]; t += q.t; const o = pc + q.o, c = o + q.c; b.t[i] = t * 60; b.o[i] = o / 1e5; b.c[i] = c / 1e5; b.h[i] = (Math.max(o, c) + q.h) / 1e5; b.l[i] = (Math.min(o, c) - q.l) / 1e5; b.v[i] = q.v; b.s[i] = q.s; pc = c; }
+    return b;
+  }
+  $('fileZone').innerHTML = [['auto', 'Detect from the file'], ['utc', 'UTC'], ['broker', 'MetaTrader server, New York + 7 h'], ['est', 'EST without daylight saving'], ['America/New_York', 'New York'], ['Europe/London', 'London'], ...world.map(z => [z, z.replace(/_/g, ' ')])].map(z => `<option value="${z[0]}">${esc(z[1])}</option>`).join('');
+  const readInWorker = (file, opts, progress) => new Promise((ok, no) => { const w = new Worker('worker.js'); w.onmessage = ({ data: d }) => { if (d.progress != null) return progress(d.progress); w.terminate(); d.error ? no(new Error(d.error)) : ok(d.result); }; w.onerror = e => { w.terminate(); e.preventDefault(); no(new Error('worker')); }; w.postMessage({ file, opts }); });
+  const read = (f, o, p) => readInWorker(f, o, p).catch(e => e.message === 'worker' ? PriceFiles.readFile(f, o, p) : Promise.reject(e));
+  const zoneNote = z => ({ utc: 'UTC', broker: 'MetaTrader server time', est: 'EST' })[z] || zoneName(z);
+  async function addFiles(files) {
+    const groups = {}, opts = { zone: $('fileZone').value, order: $('fileOrder').value }; let first = null;
+    for (const f of files) {
+      const li = document.createElement('li'); $('jobs').prepend(li); li.textContent = `Reading ${f.name}`;
+      try { const r = await read(f, opts, p => li.textContent = `Reading ${f.name}, ${Math.round(p * 100)}%`), sy = PriceFiles.guessSymbol(f.name); (groups[sy + r.tf] ||= { symbol: sy, parts: [] }).parts.push(r); li.textContent = `${f.name}: ${r.bars.t.length.toLocaleString('en-US')} ${r.tf} bars read as ${r.source}, ${zoneNote(r.zone)}.` + (r.skipped ? ` ${r.skipped.toLocaleString('en-US')} rows could not be read and were left out.` : '') + (r.flat ? ` ${r.flat.toLocaleString('en-US')} empty closed-market bars were left out.` : ''); }
+      catch (e) { li.className = 'err'; li.textContent = `${f.name}: ${e.message}`; }
+    }
+    for (const g of Object.values(groups)) {
+      const p = g.parts, bars = p.length > 1 ? PriceFiles.merge(p.map(x => x.bars)) : p[0].bars, id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const meta = { id, symbol: g.symbol, tf: p[0].tf, digits: Math.max(...p.map(x => x.digits)), source: p[0].source, zone: p[0].zone, spread: p.some(x => x.spread), n: bars.t.length, from: bars.t[0], to: bars.t.at(-1) };
+      const s = { ...meta, bars }; S.sets.push(s); first ||= s;
+      try { await Store.saveData(meta, bars); s.saved = true; navigator.storage?.persist?.().catch(() => { }); } catch { toast(`${g.symbol} is ready to use, but this browser had no room to keep it after you close the page.`); }
+    }
+    if (first) await useSet(first.id); dataList();
+  }
+  function dataList() {
+    $('dataList').innerHTML = S.sets.map(s => `<div class="item" data-id="${s.id}"><div>${s.builtin ? `<b style="font-size:16px">${esc(s.symbol)}</b>` : `<input id="n-${s.id}" value="${esc(s.symbol)}" maxlength="20" aria-label="Symbol name">`} <span>${s.tf}</span></div><div class="acts"><button class="btn ${s === S.set ? '' : 'go'}" data-a="open">${s === S.set ? 'On chart' : 'Open'}</button>${s.builtin ? '' : '<button class="btn" data-a="del">Delete</button>'}</div><p>${s.n.toLocaleString('en-US')} bars, ${range(s)}. ${esc(s.source)}, ${esc(zoneNote(s.zone))}.</p></div>`).join('') || '<p class="dim">No data yet.</p>';
+  }
+  $('dataList').onclick = async e => {
+    const a = e.target.dataset.a, id = e.target.closest('.item')?.dataset.id; if (!a) return;
+    if (a === 'open') { await useSet(id); location.hash = 'chart'; return; }
+    if (e.target.textContent === 'Delete') { e.target.textContent = 'Confirm delete'; setTimeout(() => e.target.textContent = 'Delete', 4000); return; }
+    const was = S.set?.id === id; S.sets = S.sets.filter(s => s.id !== id); Store.dropData(id).catch(() => { }); try { localStorage.removeItem('aifx:draw:' + id); } catch { } if (was) S.sets.length ? await useSet(S.sets[0].id) : noData(); dataList();
+  };
+  $('dataList').onchange = e => { const s = S.sets.find(x => x.id === e.target.closest('.item').dataset.id), v = e.target.value.trim().toUpperCase(); if (!v) { e.target.value = s.symbol; return; } s.symbol = v; const { bars, saved, ...meta } = s; Store.saveData(meta).catch(() => { }); if (s === S.set) { chart.pip = pipOf(v, s.bars.c[0]); head(); compute(); } };
+  function dropzone(id, input, fn) { const d = $(id), i = $(input); i.onchange = () => { const f = [...i.files]; i.value = ''; if (f.length) fn(f); }; d.ondragover = e => { e.preventDefault(); d.classList.add('over'); }; d.ondragleave = () => d.classList.remove('over'); d.ondrop = e => { e.preventDefault(); d.classList.remove('over'); const f = [...e.dataTransfer.files]; if (f.length) fn(f); }; }
+  dropzone('dataDrop', 'dataFile', addFiles);
+
+  // ---------- strategy documents ----------
+  $('docFor').innerHTML = own.map(opt).join('') + '<option value="">Another strategy</option>';
+  dropzone('docDrop', 'docFile', async files => {
+    $('docMsg').textContent = '';
+    for (const f of files) { if (!/\.(pdf|docx?|xlsx?|txt|md|rtf|csv)$/i.test(f.name)) { $('docMsg').textContent = `${f.name} is not a PDF, Word, Excel or text file.`; continue; } const d = { id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: f.name, size: f.size, at: Date.now(), strategy: $('docFor').value, file: f }; try { await Store.saveDoc(d); S.docs.push(d); } catch { $('docMsg').textContent = `${f.name} could not be kept in this browser.`; } }
+    docList();
+  });
+  function docList() { $('docList').innerHTML = S.docs.map(d => `<div class="item" data-id="${d.id}"><b>${esc(d.name)}</b><div class="acts"><button class="btn">Delete</button></div><p>${esc(own.find(s => s.id === d.strategy)?.name || 'Another strategy')}, ${d.size > 1e6 ? (d.size / 1e6).toFixed(1) + ' MB' : Math.ceil(d.size / 1e3) + ' KB'}, added ${new Date(d.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</p></div>`).join('') || '<p class="dim">No documents yet.</p>'; }
+  $('docList').onclick = e => { if (e.target.tagName !== 'BUTTON') return; if (e.target.textContent === 'Delete') { e.target.textContent = 'Confirm delete'; setTimeout(() => e.target.textContent = 'Delete', 4000); return; } const id = e.target.closest('.item').dataset.id; S.docs = S.docs.filter(d => d.id !== id); Store.dropDoc(id).catch(() => { }); docList(); };
+
+  // ---------- pages ----------
+  const VIEWS = { chart: 'chart', journal: 'journal', 'upload-data': 'data', 'upload-strategy': 'strategy' }; let view = 'chart';
+  function show() { const h = location.hash.slice(1), v = VIEWS[h] || 'chart'; view = v; closePop(); for (const n of Object.values(VIEWS)) $('view-' + n).hidden = n !== v; if (v !== 'chart') play(false); if (v === 'journal') journal(); if (v === 'data') dataList(); if (v === 'strategy') docList(); if (v === 'chart') chart.paint(); }
+  addEventListener('hashchange', show);
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closePop(); if (chart.tool !== 'cursor') setTool('cursor'); return; }
+    if (view !== 'chart' || e.target.closest('input,select,textarea') || e.metaKey && e.key !== 'z') return;
+    if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); chart.undo(); } else if (e.key === 'Delete' || e.key === 'Backspace') chart.remove(); else if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1); else if (e.key === ' ' && !e.target.closest('button,a')) { e.preventDefault(); $('play').click(); }
+  });
+
+  (async () => {
+    S.tf = TF[Store.get('tf')] ? Store.get('tf') : 'M1';
+    S.sets = [{ id: 'eurusd-m1', symbol: 'EURUSD', tf: 'M1', digits: 5, builtin: true, source: 'Built in', zone: 'utc', spread: true, n: 743502, from: 1734912000, to: 1798017300 }];
+    head(); drawStats(); show();
+    try { S.sets.push(...(await Store.metas()).map(m => ({ ...m, saved: true }))); S.docs = await Store.docs(); if (view === 'strategy') docList(); } catch { }
+    const last = Store.get('set'); await useSet(S.sets.some(s => s.id === last) ? last : 'eurusd-m1'); show();
+  })();
+}

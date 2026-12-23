@@ -1,0 +1,26 @@
+# AI Fx Backtester
+
+A forex backtesting app that runs in the browser: candle chart with replay and drawing tools, strategy statistics, and a journal sheet that fills itself from the trades. There is no server and no build step.
+
+## Run it
+
+Serve this folder with any static web server, then open the address it prints:
+
+    python3 -m http.server 8000
+
+On GitHub Pages, choose *Deploy from a branch*, `main`, `/ (root)`.
+
+## Files
+
+| File | What it does |
+| --- | --- |
+| `app.js` | The page: replay, statistics, journal, uploads |
+| `chart.js` | The chart and drawing tools |
+| `strategies.js` | The strategies in the dropdown; the header explains the format |
+| `engine.js` | Runs a strategy over the data and works out the statistics |
+| `importer.js`, `worker.js` | Read MetaTrader, Dukascopy, CSV, Excel, JSON, Parquet and ZIP files |
+| `core.js`, `store.js` | Time zones and timeframes; what the browser remembers |
+| `data/eurusd-m1.json` | Optional built-in EURUSD M1 bars, not included here. Without it the app starts empty and asks for a price file |
+| `lib/` | fflate (MIT) and hyparquet with its compressors (MIT) |
+
+Files that people upload stay in their own browser. LC-2A, LC-1 and LC Swing Trading M15 show no results until their rules are written in `strategies.js`.

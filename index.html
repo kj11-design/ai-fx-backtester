@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<title>AI Fx Backtester</title>
+<meta name="claude:search" content="A forex backtesting app with a candle chart, bar replay and drawing tools. People load MetaTrader, Dukascopy or other price files, pick a strategy and a balance, and read win rate, profit and drawdown, with every trade in a journal sheet. Dark trading-terminal look with a light mode. Also known as a strategy tester or bar replay chart.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="view-chart" class="view">
+  <header class="top">
+    <button id="menuBtn" class="ic" aria-label="Menu" aria-haspopup="true"></button>
+    <input id="symbol" role="combobox" aria-expanded="false" aria-controls="symbolList" aria-label="Symbol" autocomplete="off" spellcheck="false" placeholder="Symbol">
+    <div id="tfs" class="tfs" role="group" aria-label="Timeframe"></div>
+    <i class="sep"></i>
+    <button id="stepBack" class="ic box" aria-label="Step back"></button>
+    <button id="play" class="ic box" aria-label="Play"></button>
+    <button id="stepFwd" class="ic box" aria-label="Step forward"></button>
+    <select id="speed" aria-label="Replay speed"></select>
+    <select id="step" aria-label="Replay step"></select>
+    <output id="now" class="box"></output>
+    <input id="goto" type="datetime-local" aria-label="Go to date and time">
+    <i class="sep"></i>
+    <span id="rate" class="dim"></span>
+    <button id="sessions" class="txt" aria-pressed="false">Sessions</button>
+    <span class="grow"></span>
+    <div class="fix">
+    <button id="zoneBtn" class="box zone" aria-haspopup="true" aria-label="Time zone"></button>
+    <button id="themeBtn" class="ic box" aria-haspopup="true" aria-label="Theme"></button>
+    <button id="setBtn" class="ic box" aria-haspopup="true" aria-label="Backtest settings"></button>
+    <claude-people></claude-people><claude-comment></claude-comment><claude-share></claude-share>
+    </div>
+  </header>
+  <nav id="tools" class="tools" aria-label="Drawing tools"></nav>
+  <section id="chart" class="chart">
+    <canvas tabindex="0" aria-label="Price chart"></canvas>
+    <div class="legend"><b id="lgName"></b><span id="lgBar"></span></div>
+    <button id="toEnd" class="ic box" aria-label="Go to the latest bar"></button>
+    <div id="load" class="load"><p id="loadText">Loading</p><progress id="loadBar" max="1" value="0"></progress><a id="loadUp" class="btn go" href="#upload-data" hidden>Upload data</a></div>
+    <form id="textForm" hidden><input id="textIn" aria-label="Text on chart" placeholder="Type, then press Enter" autocomplete="off"></form>
+  </section>
+  <section id="panel" class="panel">
+    <div class="tabs">
+      <a href="#chart" aria-current="page">Statistics</a><a href="#journal">Journal Sheet</a><a href="#upload-data">Upload Data</a><a href="#upload-strategy">Upload Strategy</a>
+      <span class="grow"></span>
+      <button id="min" class="ic" aria-label="Minimise panel"></button><button id="max" class="ic" aria-label="Maximise panel"></button>
+    </div>
+    <div class="body">
+      <div class="grid">
+        <select id="strategy" aria-label="Select Strategy"></select>
+        <select id="balance" aria-label="Balance Amount"></select>
+        <div id="tiles" class="tiles"></div>
+      </div>
+      <div id="run" class="run"></div>
+    </div>
+  </section>
+</main>
+
+<main id="view-journal" class="view page" hidden>
+  <header class="ph"><a href="#chart" class="back">Back to chart</a><h1>Journal sheet</h1><p class="motto"><span>Patience</span><span>Discipline</span><span>No greed</span></p></header>
+  <div id="jBody"></div>
+</main>
+
+<main id="view-data" class="view page" hidden>
+  <header class="ph"><a href="#chart" class="back">Back to chart</a><h1>Upload data</h1></header>
+  <div class="two">
+    <section>
+      <label class="drop" id="dataDrop"><input id="dataFile" type="file" multiple><b>Drop price files here, or click to choose</b><span>MetaTrader 4 and 5 (.csv, .hst), Dukascopy, HistData, or any CSV, TXT, JSON, Excel, Parquet or ZIP. Bars or ticks.</span></label>
+      <div class="opts">
+        <label>Time zone of the file<select id="fileZone"></select></label>
+        <label>Date order<select id="fileOrder"><option value="auto">Detect from the file</option><option value="dmy">Day first, 31/12/2026</option><option value="mdy">Month first, 12/31/2026</option></select></label>
+      </div>
+      <p class="hint">MetaTrader files carry the broker's server time, so the app moves them to UTC as New York + 7 hours, which most brokers use. Choose the zone yourself if your broker differs. Files of the same symbol and timeframe added together are joined.</p>
+      <ul id="jobs" class="jobs" aria-live="polite"></ul>
+    </section>
+    <section><h2>Your data</h2><div id="dataList" class="list"></div><p class="hint">Files you add stay in this browser on this device.</p></section>
+  </div>
+</main>
+
+<main id="view-strategy" class="view page" hidden>
+  <header class="ph"><a href="#chart" class="back">Back to chart</a><h1>Upload strategy</h1></header>
+  <div class="two">
+    <section>
+      <div class="opts"><label>This document explains<select id="docFor"></select></label></div>
+      <label class="drop" id="docDrop"><input id="docFile" type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.md,.rtf,.csv"><b>Drop strategy documents here, or click to choose</b><span>PDF, Word, Excel or text.</span></label>
+      <p class="hint">The app keeps these documents for reference. It does not turn a document into trading rules, so adding one here does not change the backtest.</p>
+      <p id="docMsg" class="err" role="alert"></p>
+    </section>
+    <section><h2>Your documents</h2><div id="docList" class="list"></div><p class="hint">Documents stay in this browser on this device.</p></section>
+  </div>
+</main>
+
+<div id="pop" class="pop" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="lib/fflate.js"></script>
+<script src="lib/parquet.js"></script>
+<script src="core.js"></script>
+<script src="importer.js"></script>
+<script src="strategies.js"></script>
+<script src="engine.js"></script>
+<script src="store.js"></script>
+<script src="chart.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
