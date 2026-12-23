@@ -74,7 +74,7 @@
         const buy = ord.side === 'BUY';
         if (!ord.type || ord.type === 'market') { enter(ord, i, o + (buy ? sp : 0)); return false; }
         const p = fillAt(ord, o, h, l, sp); if (p != null) { enter(ord, i, p); return false; }
-        return !(ord.tpCancels && (buy ? h >= ord.tp : l + sp <= ord.tp));
+        return !(ord.cancelAt != null && (buy ? h >= ord.cancelAt : l <= ord.cancelAt));
       });
       for (const pos of open) {
         const x = pos.d > 0 ? 0 : sp, first = pos.i0 === i && pos.pending;

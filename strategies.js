@@ -5,7 +5,7 @@
      { side: 'BUY' | 'SELL', sl: price, tp: price | rr: number, tag: any,
        type: 'market' | 'limit' | 'stop', entry: price, expires: bars,   // limit and stop only
        beAt: R at which the stop moves to entry, remarks: text for the journal,
-       tpCancels: true to drop the waiting order when price reaches tp first }
+       cancelAt: price that drops the order if it is reached before the fill }
    Returning false cancels an order that is still waiting; null leaves it. ctx.trades holds the closed trades.
    multi: true lets several trades be open at once. onBar then runs on every bar and returns the list of all orders
    that should be waiting, each with its own tag; a tag that has been traded is not traded again.

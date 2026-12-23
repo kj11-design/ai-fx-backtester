@@ -3,7 +3,7 @@
    Everything is written for buys. Sells run the same code on a mirrored chart (every price times -1).
    The orders are worked out once, bar by bar, from closed bars only. */
 (function (G) {
-  const { fractal, structure, mirror } = G.LC, FIB = 0.7;
+  const { fractal, structure, mirror } = G.LC, FIB = 0.7, RR = 3; // the stop moves to entry at 1R
   const BUFFER = { EURUSD: 2, GBPUSD: 3, USDJPY: 3, GBPJPY: 3, XAUUSD: 30 }; // pips beyond the internal low
   // A fair value gap from bar a to bar z: three candles where the low of the third is above the high of the first.
   const gap = (b, a, z) => { for (let k = a + 2; k <= z; k++) if (b.l[k] > b.h[k - 2]) return true; return false; };
@@ -19,7 +19,7 @@
       if (fh[i] >= 0) highs.push(fh[i]);
       if (leg) {
         if (!leg.touch) { leg.top = Math.max(leg.top, h); if (l <= leg.top - FIB * (leg.top - leg.low)) leg.touch = true; }
-        else if (h >= leg.top) leg = null; // the target was reached
+        else if (h >= leg.top) leg = null; // back at the HTF high: the setup is over
       }
       if (leg && c < leg.low) leg = null; // the POI failed
       if (leg && leg.touch) {
@@ -32,8 +32,8 @@
         if (s.bos >= 0 && !s.ok && i <= s.bos + 1) s.ok = gap(L, s.i, i);
         if (s.ok && leg.ok) {
           const entry = s.hi - FIB * (s.hi - s.p), sl = s.p - buffer;
-          (out[i] ||= []).push({ side: d > 0 ? 'BUY' : 'SELL', type: 'limit', entry: entry * d, sl: sl * d, tp: leg.top * d, tpCancels: true, tag: `${d}:${s.id}`,
-            remarks: `${leg.why}, target ${((leg.top - entry) / (entry - sl)).toFixed(1)}R`, why: { low: leg.low * d, lowT: H.t[leg.lowI], top: leg.top * d, bosT: H.t[leg.bos], inT: L.t[s.i], inP: s.p * d, ref: s.ref * d, ibosT: L.t[s.bos], hi: s.hi * d } });
+          (out[i] ||= []).push({ side: d > 0 ? 'BUY' : 'SELL', type: 'limit', entry: entry * d, sl: sl * d, rr: RR, beAt: 1, cancelAt: leg.top * d, tag: `${d}:${s.id}`,
+            remarks: leg.why, why: { low: leg.low * d, lowT: H.t[leg.lowI], top: leg.top * d, bosT: H.t[leg.bos], inT: L.t[s.i], inP: s.p * d, ref: s.ref * d, ibosT: L.t[s.bos], hi: s.hi * d } });
         }
       }
 
