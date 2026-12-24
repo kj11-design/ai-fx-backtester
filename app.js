@@ -24,7 +24,7 @@
   let world = []; try { world = [...new Set([...Intl.supportedValuesOf('timeZone').map(z => RENAMED[z] || z), 'Asia/Kathmandu'])].filter(z => z !== 'UTC' && !ZONES.some(q => q[0] === z)).sort(); } catch { world = ['Asia/Kathmandu', 'Asia/Kolkata', 'Asia/Dubai', 'Asia/Tokyo', 'Asia/Singapore', 'Australia/Sydney']; }
 
   const S = { sets: [], set: null, agg: {}, tf: 'M1', pos: 0, playing: 0, result: null, why: '', month: '', page: 0, docs: [],
-    zone: Store.get('zone', 'utc'), mode: Store.get('mode', 'dark'), strategy: Store.get('strategy', ''), balance: Store.get('balance', ''), cfg: { risk: 0.5, basis: 'start', fileSpread: true, spread: 1, ...Store.get('cfg', {}) } };
+    zone: Store.get('zone', 'utc'), mode: Store.get('mode', 'dark'), strategy: Store.get('strategy', ''), balance: Store.get('balancePick', ''), cfg: { risk: 0.5, basis: 'start', fileSpread: true, spread: 1, ...Store.get('cfg', {}) } };
   try { offsetOf(S.zone, 0); } catch { S.zone = 'utc'; }
   document.documentElement.dataset.mode = S.mode;
 
@@ -167,9 +167,11 @@
   $('strategy').innerHTML = '<option value="">Select Strategy</option>' + own.map(opt).join('') + `<optgroup label="To test the app">${samples.map(opt).join('')}</optgroup>`;
   const MANUAL = { id: 'manual', name: 'Manual trades', manual: true, ready: true };
   $('strategy').options[0].insertAdjacentHTML('afterend', '<option value="manual">Manual trades</option>');
+  if (!S.balance && +Store.get('balance') > 10000) S.balance = Store.get('balance'); // saved by an earlier version, which also saved 10000 unasked
   $('balance').innerHTML = BALANCES.map(b => `<option value="${b}">$${b.toLocaleString('en-US')}</option>`).join('');
-  $('strategy').value = S.strategy === 'manual' || Strategies.some(s => s.id === S.strategy) ? S.strategy : ''; $('balance').value = S.balance = BALANCES.includes(+S.balance) ? S.balance : BALANCES[0]; // a first visit has none saved
-  $('strategy').onchange = $('balance').onchange = () => { Store.set('strategy', S.strategy = $('strategy').value); Store.set('balance', S.balance = $('balance').value); compute(); };
+  $('strategy').value = S.strategy === 'manual' || Strategies.some(s => s.id === S.strategy) ? S.strategy : ''; $('balance').value = BALANCES.includes(+S.balance) ? S.balance : 100000; // until a balance is picked
+  $('strategy').onchange = () => { Store.set('strategy', S.strategy = $('strategy').value); compute(); };
+  $('balance').onchange = () => { Store.set('balancePick', S.balance = $('balance').value); compute(); };
   const strat = () => $('strategy').value === 'manual' ? MANUAL : Strategies.find(s => s.id === $('strategy').value);
 
   // Some strategies come with their own risk. A change in the settings is then kept for that strategy alone.
