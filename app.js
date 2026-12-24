@@ -167,8 +167,8 @@
   $('strategy').innerHTML = '<option value="">Select Strategy</option>' + own.map(opt).join('') + `<optgroup label="To test the app">${samples.map(opt).join('')}</optgroup>`;
   const MANUAL = { id: 'manual', name: 'Manual trades', manual: true, ready: true };
   $('strategy').options[0].insertAdjacentHTML('afterend', '<option value="manual">Manual trades</option>');
-  $('balance').innerHTML = '<option value="">Balance Amount</option>' + BALANCES.map(b => `<option value="${b}">$${b.toLocaleString('en-US')}</option>`).join('');
-  $('strategy').value = S.strategy === 'manual' || Strategies.some(s => s.id === S.strategy) ? S.strategy : ''; $('balance').value = BALANCES.includes(+S.balance) ? S.balance : '';
+  $('balance').innerHTML = BALANCES.map(b => `<option value="${b}">$${b.toLocaleString('en-US')}</option>`).join('');
+  $('strategy').value = S.strategy === 'manual' || Strategies.some(s => s.id === S.strategy) ? S.strategy : ''; $('balance').value = S.balance = BALANCES.includes(+S.balance) ? S.balance : BALANCES[0]; // a first visit has none saved
   $('strategy').onchange = $('balance').onchange = () => { Store.set('strategy', S.strategy = $('strategy').value); Store.set('balance', S.balance = $('balance').value); compute(); };
   const strat = () => $('strategy').value === 'manual' ? MANUAL : Strategies.find(s => s.id === $('strategy').value);
 
@@ -183,13 +183,12 @@
     if (!S.set) S.why = 'Load some price data to begin.';
     else if (!st) S.why = 'Select a strategy to see its results on this data.';
     else if (!st.ready) S.why = `${st.name} has no rules yet, so there are no results to show.`;
-    else if (!bal) S.why = 'Choose a balance amount to run the backtest.';
     else if (st.manual) { S.result = manualResult(bal); S.why = ''; }
     else try { const c = S.cfg; S.result = Engine.run(S.set, st, { balance: bal, risk: riskOf(st), trendOnly: trendOnly(st), basis: c.basis, spread: c.spread, fileSpread: c.fileSpread, pip: pipOf(S.set.symbol, S.set.bars.c[0]), point: 10 ** -S.set.digits }, S.agg); S.why = ''; } catch (e) { S.why = e.message; }
     chart.trades = st?.manual && S.result ? [...S.result.trades, ...S.result.open.filter(t => t.open)] : S.result?.trades || []; chart.orders = st?.manual && S.result ? S.result.open : []; chart.paint(); drawStats(); replayBar(); if (view === 'journal') journal();
   }
   function drawStats() {
-    const s = S.result?.stats || Engine.stats([], 1), t = (k, v, cls = '', tip = '') => `<div class="tile" title="${tip}"><span>${k}</span><b class="${cls}">${v}</b></div>`, m = x => num(x);
+    const s = S.result?.stats || Engine.stats([], 1), t = (k, v, cls = '', tip = '') => `<div class="tile" title="${tip}"><span>${k}</span><b class="${S.result ? cls : ''}">${S.result ? v : '-'}</b></div>`, m = x => num(x);
     $('tiles').innerHTML = [
       t('Total trades', s.n), t('Win rate', s.winRate.toFixed(1) + '%', '', 'Winning trades as a share of all trades, break-even ones included'), t('Net P/L', `${money(s.net)} <span style="display:inline;color:inherit">${num(s.netPct)}%</span>`, tone(s.net)), t('Profit factor', s.pf == null ? '-' : s.pf.toFixed(2), '', 'Money won divided by money lost'),
       t('Expectancy', money(s.exp), tone(s.exp), 'Average result per trade'), t('Avg R', s.avgR == null ? '-' : m(s.avgR), '', 'Average result as a multiple of the amount risked'), t('Avg win', money(s.avgWin), 'up'), t('Avg loss', money(s.avgLoss), 'down'),
@@ -268,25 +267,24 @@
   const T = $('ticket'); let tFor = null;
   function ticket() {
     const w = chart.draws[chart.sel], on = !!w && (w.type === 'long' || w.type === 'short') && !!S.set; if (!on) { if (tFor) { tFor = null; T.hidden = true; } return; }
-    const buy = w.type === 'long', key = w.type + S.replay + !!+$('balance').value, d = S.set.digits, round = x => +x.toFixed(d), [e, tp, sl] = w.pts.map(p => round(p.p));
+    const buy = w.type === 'long', key = w.type + S.replay, d = S.set.digits, round = x => +x.toFixed(d), [e, tp, sl] = w.pts.map(p => round(p.p));
     if (tFor !== key) {
       tFor = key; T.hidden = false;
       T.innerHTML = !S.replay ? `<h2>${buy ? 'Long' : 'Short'} position</h2><p>Start a replay to trade this position.</p><button class="btn go" id="tReplay">Start replay</button>`
         : `<h2><span>${buy ? 'Long' : 'Short'} ${esc(S.set.symbol)}</span><span id="tRR"></span></h2><p>Stop<b id="tSl"></b></p><p>Target<b id="tTp"></b></p><label>Risk, %<input id="tRisk" type="number" min="0.01" max="100" step="0.1" value="${S.cfg.risk}"></label>` +
-        (+$('balance').value ? '<p>Amount at risk<b id="tCash"></b></p>' : `<label>Balance<select id="tBal"><option value="">Choose</option>${BALANCES.map(b => `<option value="${b}">$${b.toLocaleString('en-US')}</option>`).join('')}</select></label>`) +
+        '<p>Amount at risk<b id="tCash"></b></p>' +
         `<button class="btn ${buy ? 'b' : 's'}" id="tNow"></button><button class="btn w" id="tWait"></button>`;
       if (!S.replay) { $('tReplay').onclick = pickStart; return; }
       $('tRisk').onchange = x => { const v = +x.target.value; if (v > 0 && v <= 100) { S.cfg.risk = v; Store.set('cfg', S.cfg); compute(); } x.target.value = S.cfg.risk; };
-      if ($('tBal')) $('tBal').onchange = x => { $('balance').value = x.target.value; $('balance').onchange(); };
       $('tNow').onclick = () => place('market'); $('tWait').onclick = () => place('wait');
     }
     if (!S.replay) return;
     const px = round(S.set.bars.c[S.pos] + (buy ? spreadAt(S.pos) : 0)), dir = buy ? 1 : -1, pip = chart.pip, ok = p => (p - sl) * dir > 0 && (tp - p) * dir > 0, bal = +$('balance').value, wait = (e < px) === buy ? 'limit' : 'stop';
     const far = p => `${p.toFixed(d)} (${(Math.abs(p - e) / pip).toFixed(1)} pips)`, put = (id, s) => { if ($(id) && $(id).textContent !== s) $(id).textContent = s; };
     put('tSl', far(sl)); put('tTp', far(tp)); put('tRR', `1:${(Math.abs(tp - e) / (Math.abs(e - sl) || 1e-9)).toFixed(2)}`);
-    if (bal) { const cash = (S.cfg.basis === 'current' ? manualResult(bal).now : bal) * S.cfg.risk / 100; put('tCash', money(cash)); }
+    put('tCash', money((S.cfg.basis === 'current' ? manualResult(bal).now : bal) * S.cfg.risk / 100));
     put('tNow', `${buy ? 'Buy' : 'Sell'} now at ${px.toFixed(d)}`); put('tWait', `${buy ? 'Buy' : 'Sell'} ${wait} at ${e.toFixed(d)}`);
-    $('tNow').disabled = !bal || !ok(px); $('tWait').disabled = !bal || !ok(e) || e === px;
+    $('tNow').disabled = !ok(px); $('tWait').disabled = !ok(e) || e === px;
     T.place = { side: buy ? 'BUY' : 'SELL', sl, tp, e, wait };
   }
   function place(how) {
