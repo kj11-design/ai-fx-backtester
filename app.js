@@ -301,10 +301,16 @@
   const monthOf = t => { const p = parts(t.t0, S.zone); return `${p.y}-${p.m}`; }, NY = 'America/New_York';
   const filtered = () => S.result.trades.filter(t => (!F.result || t.result === F.result) && (!F.side || t.side === F.side) && (!S.month || monthOf(t) === S.month));
   const pct = x => `<span class="${tone(x)}">${num(x, 2, true)}</span>`;
+  // What the journal shows while there are no trades to list. The two boxes work like the ones under the chart.
+  function notice(title, text, pick) {
+    const el = $('jBody'), copy = (id, label) => `<label>${label}<select data-for="${id}">${$(id).innerHTML}</select></label>`;
+    el.innerHTML = `<section class="notice"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/></svg><h2>${esc(title)}</h2><p>${esc(text)}</p>${pick ? `<div class="picks">${copy('strategy', 'Strategy')}${copy('balance', 'Balance')}</div>` : ''}<a href="#chart" class="back">Back to the chart</a></section>`;
+    el.querySelectorAll('[data-for]').forEach(x => { const to = $(x.dataset.for); x.value = to.value; x.onchange = () => { to.value = x.value; to.onchange(); }; });
+  }
   function journal() {
     const el = $('jBody'), r = S.result;
-    if (!r) { el.innerHTML = `<div class="empty"><b>No trades yet</b><p>${esc(S.why)}</p><p>Every trade of a backtest is written here by date.</p><p><a href="#chart">Go to the chart</a></p></div>`; return; }
-    if (strat().manual && !r.trades.length) { el.innerHTML = `<div class="empty"><b>No closed trades yet</b><p>Start a replay, draw a long or short position on the chart and place it. The trade is written here when it closes.</p><p><a href="#chart">Go to the chart</a></p></div>`; return; }
+    if (!r) return !S.set ? notice('No price data yet', S.why) : !strat() ? notice('Please select your strategy and balance', 'Every trade of the backtest is then listed here by date.', true) : notice('This backtest could not run', S.why, true);
+    if (strat().manual && !r.trades.length) return notice('No closed trades yet', 'Start a replay, draw a long or short position on the chart and place it. The trade is written here when it closes.');
     const s = r.stats, hand = strat().manual, months = {}; for (const t of r.trades) { const m = months[monthOf(t)] ||= { p: 0, n: 0 }; m.p += t.pct; m.n++; }
     const big = Math.max(...Object.values(months).map(m => Math.abs(m.p)), 0.01), MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     el.innerHTML = `<p style="margin-top:16px" class="dim">${about()}${strat().sample ? ' <span class="warn">Sample strategy, only for testing the app</span>' : ''}</p>
