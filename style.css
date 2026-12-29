@@ -150,3 +150,4 @@ claude-share,claude-comment,claude-people{--claude-height:30px;--claude-radius:6
 @media(max-height:620px){.panel{height:var(--ph,45vh)}}
 .smc{display:flex;align-items:center;gap:6px;font-weight:500;white-space:nowrap;flex:none}.smc b{min-width:18px;padding:0 4px;border-radius:9px;background:var(--accent);color:#fff;font-size:11px;line-height:18px;text-align:center}.smc i{width:7px;height:7px;margin:-4px 2px 0;border:solid;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
 .pop label.c span small{display:block}
+.fit{position:absolute;right:0;bottom:0;width:61px;height:23px;z-index:2;background:var(--raise);color:var(--link);font-size:12px;font-weight:600}@media(pointer:coarse){.fit{height:34px}}

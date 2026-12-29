@@ -51,7 +51,7 @@
     tool: setTool,
     start(k) { play(false); S.replay = true; chart.hold = true; moveTo(barEnd(S.tf, k)); chart.hold = false; setTool('cursor'); },
     grab() { play(false); },
-    frame: () => ticket(),
+    frame: () => { ticket(); $('fit').hidden = !chart.manual; },
     slide(k) { moveTo(barEnd(S.tf, Math.max(0, Math.min(agg(S.tf).t.length - 1, k)))); },
     text(m, at) { const f = $('textForm'); f.hidden = false; f.style.left = Math.min(m.x, chart.pw - 215) + 'px'; f.style.top = Math.max(0, m.y - 16) + 'px'; f.at = at; setTimeout(() => $('textIn').focus()); }
   });
@@ -85,7 +85,7 @@
     const min = +$('speed').value * TF[stepTf()] / 60; $('rate').textContent = `${$('speed').value}x (${min >= 60 ? +(min / 60).toFixed(1) + 'h' : min + 'm'}/s)`;
   }
   $('tfs').onclick = e => { const t = e.target.closest('button')?.dataset.tf; if (t) setTf(t); };
-  $('toEnd').onclick = () => chart.toEnd();
+  $('toEnd').onclick = () => chart.toEnd(); $('fit').onclick = () => { chart.manual = null; chart.paint(); };
 
   // ---------- replay ----------
   for (const [id, d] of [['menuBtn', I.menu], ['stepBack', I.back], ['play', I.play], ['stepFwd', I.fwd], ['themeBtn', I.palette], ['setBtn', I.gear], ['toEnd', I.end], ['min', I.min], ['max', I.max]]) $(id).innerHTML = svg(d);
