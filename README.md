@@ -1,6 +1,6 @@
 # AI Fx Backtester
 
-A forex backtesting app that runs in the browser: candle chart with replay and drawing tools, strategy statistics, and a journal sheet that fills itself from the trades. Strategies run automatically, or people replay the chart and place long and short trades by hand. There is no server and no build step.
+A forex backtesting app that runs in the browser: candle chart with replay, drawing tools and SMC tools (market structure, order blocks, flip zones, fair value gaps, BOS, CHoCH, premium and discount), strategy statistics, and a journal sheet that fills itself from the trades. Strategies run automatically, or people replay the chart and place long and short trades by hand. There is no server and no build step.
 
 ## Run it
 
@@ -18,6 +18,7 @@ On GitHub Pages, choose *Deploy from a branch*, `main`, `/ (root)`.
 | `chart.js` | The chart and drawing tools |
 | `strategies.js` | The strategies in the dropdown; the header explains the format |
 | `lc.js` | The rules for LC-2A, LC-1, LC-1 Swing, LC-2A Swing and LC-2B Swing |
+| `smc.js` | SMC Tools: the structure and zones that can be ticked on the chart |
 | `jeafx.js` | The rules for JeaFX HTF and JeaFX LTF |
 | `london.js` | The rules for London M15 |
 | `engine.js` | Runs a strategy over the data and works out the statistics |

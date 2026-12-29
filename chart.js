@@ -9,7 +9,7 @@
     constructor(box, hooks) {
       this.box = box; this.hooks = hooks; this.cv = box.querySelector('canvas'); this.g = this.cv.getContext('2d');
       this.bw = 6; this.right = 0; this.manual = null; this.tool = 'cursor'; this.draws = []; this.undoStack = []; this.sel = -1; this.magnet = false;
-      this.trades = []; this.orders = []; this.focus = null; this.show = { ema: false, vol: false, sessions: false }; this.zone = 'utc'; this.cross = null; this.ptr = new Map();
+      this.trades = []; this.orders = []; this.focus = null; this.show = { ema: false, vol: false, sessions: false, smc: {} }; this.zone = 'utc'; this.cross = null; this.ptr = new Map();
       this.theme();
       this.ro = new ResizeObserver(() => { const w = this.w; this.size(); if (!this.b || this.w <= 80) return; if (!w) this.toEnd(); this.draw(); }); // drawn at once, so a resize never flashes empty
       this.ro.observe(box);
@@ -69,6 +69,7 @@
       if (this.show.sessions && TF[this.b.tf] <= 3600) this.sessions(a, z);
 
       if (this.show.vol && mv > 0) { g.globalAlpha = .35; for (let k = a; k <= z; k++) { const q = this.bar(k), vh2 = q.v / mv * ph * .18; g.fillStyle = q.c >= q.o ? c.up : c.down; g.fillRect(this.x(k) - bw * .35, ph - vh2, Math.max(1, bw * .7), vh2); } g.globalAlpha = 1; }
+      const smc = this.smc(a, z, hk, lk); smc?.zones();
       // candles
       const body = Math.max(1, Math.floor(bw * .7));
       for (const up of [true, false]) {
@@ -80,6 +81,7 @@
         }
       }
       if (this.show.ema) { this.ema ||= [20, 50].map(n => G.Indicators.ema(this.b.c, n)); this.ema.forEach((e, i) => { g.strokeStyle = i ? '#c58af0' : '#e0a83a'; g.lineWidth = 1.4; g.beginPath(); for (let k = a; k <= z; k++) { const v = k === this.K && k ? e[k - 1] + (this.tail.c - e[k - 1]) * 2 / ((i ? 50 : 20) + 1) : e[k]; g[k === a ? 'moveTo' : 'lineTo'](this.x(k), this.y(v)); } g.stroke(); }); }
+      smc?.lines();
       // highest and lowest price on screen
       g.fillStyle = c.dim;
       for (const [k, p, d] of [[hk, vh, -1], [lk, vl, 1]]) { const x = this.x(k), y = this.y(p) + d * 8, left = x > pw - 90; g.textAlign = left ? 'right' : 'left'; g.fillText(left ? this.fmt(p) + ' –' : '– ' + this.fmt(p), x, y); }
@@ -117,6 +119,47 @@
       const hk2 = cr ? Math.max(0, Math.min(this.K, Math.round(this.k(cr.x)))) : this.K;
       this.hooks.frame?.();
       this.hooks.legend?.(this.when(this.b.t[hk2]), this.bar(hk2));
+    }
+    // The SMC Tools that are ticked, for the candles from a to z.
+    smc(a, z, hk, lk) {
+      const on = this.show.smc, { g, c, pw, ph, bw, b, K } = this; if (!Object.values(on).some(Boolean)) return null;
+      const r = b.smc ||= G.Smc.compute(b), now = this.base.t[this.pos], done = b.i0[K + 1] === this.pos + 1 || now + (this.baseSec || 60) >= b.t[K] + TF[b.tf], last = done ? K : K - 1; // last closed candle
+      const small = '600 10px Inter, system-ui, sans-serif', half = bw / 2;
+      const box = (q, col, name) => {
+        if (q.at > last || q.from > z || q.end >= 0 && q.end < a) return;
+        const live = q.end < 0 || q.end > last, x = Math.max(-2, this.x(q.from) - half), x2 = live ? pw + 2 : this.x(q.end), y = this.y(q.hi), h = Math.max(1, this.y(q.lo) - y);
+        g.fillStyle = col; g.globalAlpha = live ? .2 : .1; g.fillRect(x, y, x2 - x, h); g.strokeStyle = col; g.globalAlpha = live ? .75 : .35; g.lineWidth = 1; g.strokeRect(x, y, x2 - x, h); g.globalAlpha = 1;
+        if (live && h >= 11 && x2 - Math.max(x, 0) > 70) { g.fillStyle = col; g.font = small; g.textAlign = 'left'; this.halo(name, x > 0 ? x + bw * 2 + 6 : 5, y + h / 2); g.font = FONT; }
+      };
+      return {
+        zones: () => {
+          const q = on.pd && G.Smc.range(b, r, last);
+          if (q) {
+            const x = Math.max(0, this.x(q.from)), [t, m, l] = [q.hi, q.mid, q.lo].map(p => this.y(p));
+            g.globalAlpha = .1; g.fillStyle = c.down; g.fillRect(x, t, pw - x, m - t); g.fillStyle = c.up; g.fillRect(x, m, pw - x, l - m); g.globalAlpha = 1;
+            g.strokeStyle = c.dim; g.lineWidth = 1; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(x, m); g.lineTo(pw, m); g.stroke(); g.setLineDash([]);
+          }
+          if (on.fvg) for (const e of r.gaps) box(e, e.up ? '#3f8de0' : '#d98a3d', 'FVG');
+          for (const e of r.blocks) if (e.flip && on.flip) box(e, '#a77be0', e.up ? 'Bullish flip' : 'Bearish flip'); else if (e.up ? on.obUp : on.obDn) box(e, e.up ? c.up : c.down, e.up ? 'Bullish OB' : 'Bearish OB');
+        },
+        lines: () => {
+          g.font = small;
+          for (const e of r.breaks) {
+            if (!(e.turn ? on.choch : on.bos) || e.at > last || e.at < a || e.from > z) continue;
+            const x = this.x(e.from), x2 = this.x(e.at), y = Math.round(this.y(e.p)) + .5, name = e.turn ? 'CHoCH' : 'BOS', mid = (Math.max(x, 0) + Math.min(x2, pw)) / 2;
+            g.strokeStyle = g.fillStyle = e.up ? c.up : c.down; g.lineWidth = 1.3; g.setLineDash(e.turn ? [5, 3] : []); g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y); g.stroke(); g.setLineDash([]);
+            if (x2 - x > 16) { g.textAlign = 'center'; this.halo(name, mid, y + (e.up ? -8 : 8)); }
+          }
+          const q = G.Smc.range(b, r, last), point = (k, p, high, s) => { if (k < a || k > z) return; g.textAlign = 'center'; g.fillStyle = c.ink; const y = this.y(p) + (k === hk || k === lk ? 2.4 : 1) * (high ? -9 : 10); if (y > -20 && y < ph + 20) this.halo(s, this.x(k), Math.max(7, Math.min(ph - 7, y))); }; // clear of the highest and lowest price
+          if (on.ms) { for (const e of r.swings) if (e.at <= last && e.name) point(e.k, e.p, e.high, e.name); if (q && q.back) point(q.far, q.up ? q.hi : q.lo, q.up, q.up ? 'HH' : 'LL'); }
+          if (q && on.strong) {
+            const p = q.up ? q.lo : q.hi, x = this.x(q.strong), y = Math.round(this.y(p)) + .5, col = q.up ? c.up : c.down;
+            g.strokeStyle = g.fillStyle = col; g.lineWidth = 1.6; g.beginPath(); g.moveTo(x, y); g.lineTo(pw, y); g.stroke(); g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill(); g.textAlign = 'right'; this.halo(q.up ? 'Strong low' : 'Strong high', pw - 52, y + (q.up ? 10 : -9));
+          }
+          if (q && on.pd) { const [t, m, l] = [q.hi, q.mid, q.lo].map(p => this.y(p)), R = pw - 52, top = Math.max(t, 0) + 9, low = Math.min(l, ph) - 9; g.textAlign = 'right'; g.fillStyle = c.dim; this.halo('50%', R, m - 8); if (top < m - 16) { g.fillStyle = c.down; this.halo('Premium', R, top); } if (low > m + 8) { g.fillStyle = c.up; this.halo('Discount', R, low); } }
+          g.font = FONT;
+        }
+      };
     }
     sessions(a, z) {
       const { g, ph } = this;

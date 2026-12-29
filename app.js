@@ -39,7 +39,7 @@
 
   // ---------- popovers ----------
   const pop = $('pop'); let popFor = null;
-  function openPop(btn, html, role) { pop.innerHTML = html; pop.hidden = false; popFor = btn; if (role) pop.setAttribute('role', role); else pop.removeAttribute('role'); const r = btn.getBoundingClientRect(); pop.style.left = Math.max(8, Math.min(innerWidth - 318, r.left)) + 'px'; pop.style.top = r.bottom + 6 + 'px'; pop.style.maxHeight = Math.min(440, innerHeight - r.bottom - 16) + 'px'; }
+  function openPop(btn, html, role) { pop.innerHTML = html; pop.hidden = false; popFor = btn; if (role) pop.setAttribute('role', role); else pop.removeAttribute('role'); const r = btn.getBoundingClientRect(); pop.style.left = Math.max(8, Math.min(innerWidth - 318, r.left)) + 'px'; pop.style.top = r.bottom + 6 + 'px'; pop.style.maxHeight = Math.min(590, innerHeight - r.bottom - 16) + 'px'; }
   function closePop() { pop.hidden = true; popFor = null; $('symbol').setAttribute('aria-expanded', 'false'); }
   document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && !popFor.contains(e.target)) closePop(); }, true);
   const toggle = (id, fn) => $(id).onclick = () => popFor === $(id) ? closePop() : fn($(id));
@@ -136,6 +136,13 @@
   // ---------- menu, theme, time zone, settings ----------
   toggle('menuBtn', b => openPop(b, [['chart', 'Chart'], ['journal', 'Journal sheet'], ['upload-data', 'Upload data'], ['upload-strategy', 'Upload strategy']].map(x => `<a class="o" href="#${x[0]}">${x[1]}</a>`).join('')));
   toggle('themeBtn', b => openPop(b, '<h3>Theme</h3>' + [['dark', 'Dark mode'], ['light', 'Light mode']].map(x => `<button class="o" data-mode="${x[0]}" aria-pressed="${S.mode === x[0]}">${x[1]}</button>`).join('')));
+  // SMC Tools: ticks for what the chart shows.
+  const smc = chart.show.smc = Store.get('smc', {}), smcHead = () => { const n = Smc.items.filter(x => smc[x[0]]).length; $('smcBtn').innerHTML = `<span>SMC<span class="wide"> Tools</span></span>${n ? ` <b>${n}</b>` : ''}<i></i>`; $('smcBtn').setAttribute('aria-pressed', n > 0); };
+  smcHead();
+  toggle('smcBtn', b => {
+    openPop(b, '<h3>Show on the chart</h3>' + Smc.items.map(x => `<label class="c"><input type="checkbox" data-smc="${x[0]}" ${smc[x[0]] ? 'checked' : ''}><span>${x[1]}<small>${x[2]}</small></span></label>`).join(''));
+    pop.querySelectorAll('[data-smc]').forEach(x => x.onchange = () => { smc[x.dataset.smc] = x.checked; Store.set('smc', smc); smcHead(); chart.paint(); });
+  });
   function setMode(m) { S.mode = m; Store.set('mode', m); document.documentElement.dataset.mode = m; chart.theme(); chart.paint(); drawRun(); closePop(); }
   const zoneRows = q => { const row = z => `<button class="o" data-zone="${z}" aria-pressed="${S.zone === z}"><span>${esc(zoneName(z))}</span><small>${esc(z.includes('/') ? z.split('/')[0].replace(/_/g, ' ') + ', ' : '')}${gmt(z)}</small></button>`; const m = z => (zoneName(z) + ' ' + z).toLowerCase().replace(/_/g, ' ').includes(q); const a = ZONES.map(z => z[0]).filter(m), w = world.filter(m); return a.map(row).join('') + (a.length && w.length ? '<h3>All time zones</h3>' : '') + w.map(row).join('') || '<p>No time zone matches.</p>'; };
   toggle('zoneBtn', b => { openPop(b, `<input id="zoneFind" placeholder="Search a city" aria-label="Search a time zone" autocomplete="off"><div id="zoneRows">${zoneRows('')}</div>`); $('zoneFind').oninput = e => $('zoneRows').innerHTML = zoneRows(e.target.value.trim().toLowerCase()); });

@@ -32,18 +32,18 @@
 
   // Swing or internal structure. A break needs a body close. A swing high counts once price has retraced:
   // for the swing, a fractal CHoCH the other way; for the internal structure, a fractal high.
-  // Per bar: tr (trend), s (strong point), e (running far end), d (deepest price of the pullback since e). up[]: breaks upward.
+  // Per bar: tr (trend), s (strong point), e (running far end), d (deepest price of the pullback since e), bk (1 once price has retraced from e). up[], dn[]: breaks upward and downward.
   function structure(b, f, swing) {
-    const n = b.t.length, tr = new Int8Array(n), s = new Float64Array(n), e = new Float64Array(n), d = new Float64Array(n), up = [];
+    const n = b.t.length, tr = new Int8Array(n), s = new Float64Array(n), e = new Float64Array(n), d = new Float64Array(n), bk = new Uint8Array(n), up = [], dn = [];
     let T = 0, S = 0, E = null, back = false, deep = 0, fh = -1, fl = -1;
     for (let i = 0; i < n; i++) {
       const { [i]: h } = b.h, { [i]: l } = b.l, { [i]: c } = b.c;
       if (T === 0) {
         if (fh >= 0 && c > b.h[fh]) { const k = lowest(b, fh, i); T = 1; S = b.l[k]; E = { p: h, i }; deep = l; up.push({ i, lowI: k }); }
-        else if (fl >= 0 && c < b.l[fl]) { const k = highest(b, fl, i); T = -1; S = b.h[k]; E = { p: l, i }; deep = h; }
+        else if (fl >= 0 && c < b.l[fl]) { const k = highest(b, fl, i); T = -1; S = b.h[k]; E = { p: l, i }; deep = h; dn.push({ i, highI: k }); }
         if (fh < 0) fh = f.formedH[i]; if (fl < 0) fl = f.formedL[i];
       } else if (T === 1) {
-        if (c < S) { T = -1; S = Math.max(E.p, h); E = { p: l, i }; back = false; deep = h; }
+        if (c < S) { dn.push({ i, highI: highest(b, E.i, i) }); T = -1; S = Math.max(E.p, h); E = { p: l, i }; back = false; deep = h; }
         else if (back && c > E.p) { const k = lowest(b, E.i, i); S = b.l[k]; E = { p: h, i }; back = false; deep = l; up.push({ i, lowI: k }); }
         else {
           if (h > E.p) { if (back) E.p = h; else { E = { p: h, i }; deep = l; } }
@@ -52,16 +52,16 @@
         }
       } else {
         if (c > S) { const k = lowest(b, E.i, i); T = 1; S = b.l[k]; E = { p: h, i }; back = false; deep = l; up.push({ i, lowI: k }); }
-        else if (back && c < E.p) { S = b.h[highest(b, E.i, i)]; E = { p: l, i }; back = false; deep = h; }
+        else if (back && c < E.p) { const k = highest(b, E.i, i); S = b.h[k]; E = { p: l, i }; back = false; deep = h; dn.push({ i, highI: k }); }
         else {
           if (l < E.p) { if (back) E.p = l; else { E = { p: l, i }; deep = h; } }
           if (h > deep) deep = h;
           if (!back && (swing ? f.chochUp[i] && E.i < i : f.formedL[i] >= E.i)) back = true;
         }
       }
-      tr[i] = T; s[i] = S; e[i] = E ? E.p : 0; d[i] = deep;
+      tr[i] = T; s[i] = S; e[i] = E ? E.p : 0; d[i] = deep; bk[i] = back ? 1 : 0;
     }
-    return { tr, s, e, d, up };
+    return { tr, s, e, d, bk, up, dn };
   }
 
   // Pivot zone: the last down candle before the move up from `low`; the thrust has to close above it by bar `end`.
