@@ -180,14 +180,14 @@
     return { bars, tf: detectTf(bars.t), digits: d.getInt32(84, true), rows: a.t.length, skipped: 0, flat: 0, source: 'MetaTrader 4 history', zone, spread: size === 60 };
   }
   const unxml = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-  function xlsxRows(zip) {
+  function xlsxRows(zip, path) {
     const text = n => zip[n] ? new TextDecoder().decode(zip[n]) : '';
     const strings = [...text('xl/sharedStrings.xml').matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m => unxml([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x => x[1]).join('')));
-    const sheet = Object.keys(zip).filter(n => /^xl\/worksheets\/[^/]+\.xml$/.test(n)).sort((a, b) => a.length - b.length || (a < b ? -1 : 1))[0];
+    const sheet = path || Object.keys(zip).filter(n => /^xl\/worksheets\/[^/]+\.xml$/.test(n)).sort((a, b) => a.length - b.length || (a < b ? -1 : 1))[0];
     const rows = [];
-    for (const r of text(sheet).matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
+    for (const r of text(sheet).matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
       const row = [];
-      for (const c of r[1].matchAll(/<c([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      for (const c of (r[1] || '').matchAll(/<c([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
         const ref = /r="([A-Z]+)/.exec(c[1]), type = /t="(\w+)"/.exec(c[1])?.[1];
         const i = ref ? [...ref[1]].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1 : row.length;
         const v = /<v>([\s\S]*?)<\/v>/.exec(c[2] || '')?.[1];
@@ -196,6 +196,7 @@
       }
       rows.push(row);
     }
+    if (path) return rows;
     // A separate time column holds a fraction of a day: turn it into text such as 13:45:00.
     const clock = x => { const s = Math.round(x * 86400); return [s / 3600, s / 60 % 60, s % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':'); };
     const h = rows.findIndex(r => r.some(c => /^<?date>?$/i.test(c)) && r.some(c => /^<?time>?$/i.test(c)));
@@ -236,6 +237,20 @@
     if (name.endsWith('.json')) return readObjects(JSON.parse(await file.text()), opts);
     return readText(file.stream(), file.size, { ...opts, hint: await orderHint(file) }, progress);
   }
+  // Every sheet of a workbook, or the one table of a text file, as plain rows of cells.
+  async function sheets(file) {
+    const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    if (head[0] === 0xD0 && head[1] === 0xCF) throw new Error('This is an old .xls file. Save it as .xlsx or .csv, then add it again.');
+    if (head[0] === 0x50 && head[1] === 0x4B) {
+      const zip = G.fflate.unzipSync(new Uint8Array(await file.arrayBuffer())), text = n => zip[n] ? new TextDecoder().decode(zip[n]) : ''; if (!zip['xl/workbook.xml']) throw new Error('This is not an Excel workbook. Add an .xlsx or .csv file.');
+      const attr = (s, k) => new RegExp(`(?:^|\\s)${k}="([^"]*)"`).exec(s)?.[1] || '', rel = {}; for (const m of text('xl/_rels/workbook.xml.rels').matchAll(/<Relationship\s([^>]*)>/g)) rel[attr(m[1], 'Id')] = attr(m[1], 'Target').replace(/^\/?(xl\/)?/, 'xl/');
+      return [...text('xl/workbook.xml').matchAll(/<sheet\s([^>]*)>/g)].map(m => ({ name: unxml(attr(m[1], 'name')), path: rel[attr(m[1], 'r:id')] })).filter(x => zip[x.path]).map(x => ({ name: x.name, rows: Array.from(xlsxRows(zip, x.path), r => Array.from(r, c => c ?? '')) }));
+    }
+    const buf = new Uint8Array(await file.arrayBuffer()), s = new TextDecoder(head[0] === 0xFF && head[1] === 0xFE ? 'utf-16le' : 'utf-8').decode(buf), top = s.slice(0, 3000), sep = ['\t', ';', ','].map(d => [top.split(d).length, d]).sort((a, b) => b[0] - a[0])[0][1];
+    const rows = [[]]; let cell = '', q = false; // quotes may hold the separator, as in "Jan 3, 2022"
+    for (let i = 0; i < s.length; i++) { const c = s[i]; if (q) { if (c !== '"') cell += c; else if (s[i + 1] === '"') { cell += c; i++; } else q = false; } else if (c === '"') q = true; else if (c === sep) { rows.at(-1).push(cell); cell = ''; } else if (c === '\n') { rows.at(-1).push(cell); cell = ''; rows.push([]); } else if (c !== '\r') cell += c; }
+    rows.at(-1).push(cell); return [{ name: file.name, rows }];
+  }
   const sum = (a, k) => a.reduce((s, x) => s + x[k], 0);
 
   function guessSymbol(name) {
@@ -244,5 +259,5 @@
     if (pair) return pair[1] + pair[2];
     return s.replace(/^DAT_[A-Z]+_/, '').split(/[_\-\s.,(]+/).find(x => /[A-Z]/.test(x) && !/^(M|H|D)\d+$/.test(x)) || s.slice(0, 12) || 'DATA';
   }
-  G.PriceFiles = { readFile, merge, guessSymbol, parseDate };
+  G.PriceFiles = { readFile, sheets, merge, guessSymbol, parseDate };
 })(globalThis);

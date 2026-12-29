@@ -23,7 +23,7 @@
   const RENAMED = { 'Asia/Katmandu': 'Asia/Kathmandu', 'Asia/Calcutta': 'Asia/Kolkata', 'Asia/Saigon': 'Asia/Ho_Chi_Minh', 'Asia/Rangoon': 'Asia/Yangon', 'Europe/Kiev': 'Europe/Kyiv' };
   let world = []; try { world = [...new Set([...Intl.supportedValuesOf('timeZone').map(z => RENAMED[z] || z), 'Asia/Kathmandu'])].filter(z => z !== 'UTC' && !ZONES.some(q => q[0] === z)).sort(); } catch { world = ['Asia/Kathmandu', 'Asia/Kolkata', 'Asia/Dubai', 'Asia/Tokyo', 'Asia/Singapore', 'Australia/Sydney']; }
 
-  const S = { sets: [], set: null, agg: {}, tf: 'M1', pos: 0, playing: 0, result: null, why: '', month: '', page: 0, docs: [],
+  const S = { sets: [], set: null, agg: {}, tf: 'M1', pos: 0, playing: 0, result: null, why: '', month: '', page: 0, docs: [], lists: Store.get('trades', []),
     zone: Store.get('zone', 'utc'), mode: Store.get('mode', 'dark'), strategy: Store.get('strategy', ''), balance: Store.get('balancePick', ''), cfg: { risk: 0.5, basis: 'start', fileSpread: true, spread: 1, ...Store.get('cfg', {}) } };
   try { offsetOf(S.zone, 0); } catch { S.zone = 'utc'; }
   document.documentElement.dataset.mode = S.mode;
@@ -134,7 +134,7 @@
   });
 
   // ---------- menu, theme, time zone, settings ----------
-  toggle('menuBtn', b => openPop(b, [['chart', 'Chart'], ['journal', 'Journal sheet'], ['upload-data', 'Upload data'], ['upload-strategy', 'Upload strategy']].map(x => `<a class="o" href="#${x[0]}">${x[1]}</a>`).join('')));
+  toggle('menuBtn', b => openPop(b, [['chart', 'Chart'], ['journal', 'Journal sheet'], ['upload-data', 'Upload data'], ['upload-strategy', 'Upload strategy'], ['upload-trades', 'Upload my trades']].map(x => `<a class="o" href="#${x[0]}">${x[1]}</a>`).join('')));
   toggle('themeBtn', b => openPop(b, '<h3>Theme</h3>' + [['dark', 'Dark mode'], ['light', 'Light mode']].map(x => `<button class="o" data-mode="${x[0]}" aria-pressed="${S.mode === x[0]}">${x[1]}</button>`).join('')));
   // SMC Tools: ticks for what the chart shows.
   const smc = chart.show.smc = Store.get('smc', {}), smcHead = () => { const n = Smc.items.filter(x => smc[x[0]]).length; $('smcBtn').innerHTML = `<span>SMC<span class="wide"> Tools</span></span>${n ? ` <b>${n}</b>` : ''}<i></i>`; $('smcBtn').setAttribute('aria-pressed', n > 0); };
@@ -173,13 +173,17 @@
   const own = Strategies.filter(s => !s.sample), samples = Strategies.filter(s => s.sample), opt = s => `<option value="${s.id}">${esc(s.name)}</option>`;
   $('strategy').innerHTML = '<option value="">Select Strategy</option>' + own.map(opt).join('') + `<optgroup label="To test the app">${samples.map(opt).join('')}</optgroup>`;
   const MANUAL = { id: 'manual', name: 'Manual trades', manual: true, ready: true };
-  $('strategy').options[0].insertAdjacentHTML('afterend', '<option value="manual">Manual trades</option>');
+  $('strategy').options[0].insertAdjacentHTML('afterend', '<option value="manual">Manual trades</option><optgroup id="ownTrades" label="Your trade sheets"></optgroup>');
+  // Each sheet of trades that was added is a choice of its own, next to the strategies.
+  const listStrat = l => ({ id: l.id, name: l.name, list: l, ready: true });
+  function listOptions() { const g = $('ownTrades'); g.innerHTML = S.lists.map(opt).join(''); g.hidden = !S.lists.length; }
+  listOptions();
   if (!S.balance && +Store.get('balance') > 10000) S.balance = Store.get('balance'); // saved by an earlier version, which also saved 10000 unasked
   $('balance').innerHTML = BALANCES.map(b => `<option value="${b}">$${b.toLocaleString('en-US')}</option>`).join('');
-  $('strategy').value = S.strategy === 'manual' || Strategies.some(s => s.id === S.strategy) ? S.strategy : ''; $('balance').value = BALANCES.includes(+S.balance) ? S.balance : 100000; // until a balance is picked
+  $('strategy').value = S.strategy === 'manual' || S.lists.some(l => l.id === S.strategy) || Strategies.some(s => s.id === S.strategy) ? S.strategy : ''; $('balance').value = BALANCES.includes(+S.balance) ? S.balance : 100000; // until a balance is picked
   $('strategy').onchange = () => { Store.set('strategy', S.strategy = $('strategy').value); compute(); };
   $('balance').onchange = () => { Store.set('balancePick', S.balance = $('balance').value); compute(); };
-  const strat = () => $('strategy').value === 'manual' ? MANUAL : Strategies.find(s => s.id === $('strategy').value);
+  const strat = () => $('strategy').value === 'manual' ? MANUAL : S.lists.some(l => l.id === $('strategy').value) ? listStrat(S.lists.find(l => l.id === $('strategy').value)) : Strategies.find(s => s.id === $('strategy').value);
 
   // Some strategies come with their own risk. A change in the settings is then kept for that strategy alone.
   const riskOf = st => S.cfg.risks?.[st?.id] ?? st?.risk ?? S.cfg.risk;
@@ -193,6 +197,7 @@
     else if (!st) S.why = 'Select a strategy to see its results on this data.';
     else if (!st.ready) S.why = `${st.name} has no rules yet, so there are no results to show.`;
     else if (st.manual) { S.result = manualResult(bal); S.why = ''; }
+    else if (st.list) { const r = Trades.place(st.list, S.set, { zone: st.list.pick, also: S.zone, balance: bal, risk: riskOf(st), basis: S.cfg.basis }); S.result = { ...r, stats: Engine.stats(r.trades, bal), balance: bal }; S.why = ''; }
     else try { const c = S.cfg; S.result = Engine.run(S.set, st, { balance: bal, risk: riskOf(st), trendOnly: trendOnly(st), basis: c.basis, spread: c.spread, fileSpread: c.fileSpread, pip: pipOf(S.set.symbol, S.set.bars.c[0]), point: 10 ** -S.set.digits }, S.agg); S.why = ''; } catch (e) { S.why = e.message; }
     chart.trades = st?.manual && S.result ? [...S.result.trades, ...S.result.open.filter(t => t.open)] : S.result?.trades || []; chart.orders = st?.manual && S.result ? S.result.open : []; chart.paint(); drawStats(); replayBar(); if (view === 'journal') journal();
   }
@@ -206,14 +211,22 @@
   }
   function about() {
     const c = S.cfg, s = S.set; if (strat().manual) return `<b>Manual trades</b> on <b>${esc(s.symbol)}</b>, placed by hand in replay.`;
+    if (strat().list) return `<b>${esc(strat().name)}</b>: your own trades on <b>${esc(s.symbol)}</b>. Risk ${riskOf(strat())}% of ${c.basis === 'start' ? 'starting' : 'current'} balance.`;
     return `<b>${esc(strat().name)}</b> on <b>${esc(s.symbol)} ${s.tf}</b>, ${range(s)}.${trendOnly(strat()) ? ' Trend only.' : ''} Risk ${riskOf(strat())}% of ${c.basis === 'start' ? 'starting' : 'current'} balance, ${s.spread && c.fileSpread ? 'spread from the data' : `spread ${c.spread} pips`}.`;
   }
   function drawRun() {
     const el = $('run'), r = S.result; if (!r) { el.innerHTML = `<p>${esc(S.why)}</p>`; return; }
-    if (strat().manual) return drawManual();
+    if (strat().manual) return drawManual(); if (strat().list) return drawList(el, r);
     const sample = strat().sample ? ' <span class="warn">Sample strategy, only for testing the app</span>' : '';
     if (!r.trades.length) { el.innerHTML = `<p>${about()}${sample}</p><p>No trades matched the rules.</p>`; return; }
     el.innerHTML = `<p>${about()}${sample}</p>`; curve(el, r);
+  }
+  function drawList(el, r) {
+    const l = strat().list, s = S.set, many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, left = Object.entries(r.other).map(([k, n]) => `${many(n, 'trade')} on ${esc(k || 'another symbol')}`), check = r.trades.filter(t => t.flags.length).length;
+    el.innerHTML = `<p>${about()} ${many(r.trades.length, 'trade')} drawn on the chart.</p><p><label class="zpick">Times in the sheet are<select id="listZone"><option value="auto">Automatic: ${esc(zoneNote(r.zone))}</option>${$('fileZone').innerHTML.replace(/<option value="auto">.*?<\/option>/, '')}</select></label>${r.tested ? ` ${r.hits} of ${r.tested} entry prices match the chart at that time.` : ''}</p>` +
+      (r.out.length ? `<p><span class="warn">${many(r.out.length, 'trade')} left out: outside this data (${range(s)}) or without a time.</span></p>` : '') + (left.length ? `<p><span class="warn">Not shown here: ${left.join(', ')}. Open that data to see them.</span></p>` : '') + (check ? `<p>${many(check, 'trade')} had something missing or not matching. The <a href="#journal">journal</a> says what, in the Check column.</p>` : '');
+    $('listZone').value = l.pick || 'auto'; $('listZone').onchange = e => { l.pick = e.target.value; Store.set('trades', S.lists); compute(); };
+    if (r.trades.length) curve(el, r);
   }
   function curve(el, r) {
     const v = [r.balance, ...r.trades.map(t => t.bal)], lo = Math.min(...v), hi = Math.max(...v), y = x => 100 - (x - lo) / (hi - lo || 1) * 100, step = Math.max(1, Math.ceil(v.length / 1500));
@@ -304,7 +317,7 @@
   }
 
   // ---------- journal ----------
-  const F = { result: '', side: '' }, PAGE = 100, noteKey = t => `note:${S.set.id}|${strat().id}|${t.id || t.t0}`;
+  const F = { result: '', side: '' }, PAGE = 100, noteKey = t => `note:${S.set.id}|${strat().id}|${t.id || t.key || t.t0}`;
   const monthOf = t => { const p = parts(t.t0, S.zone); return `${p.y}-${p.m}`; }, NY = 'America/New_York';
   const filtered = () => S.result.trades.filter(t => (!F.result || t.result === F.result) && (!F.side || t.side === F.side) && (!S.month || monthOf(t) === S.month));
   const pct = x => `<span class="${tone(x)}">${num(x, 2, true)}</span>`;
@@ -318,13 +331,14 @@
     const el = $('jBody'), r = S.result;
     if (!r) return !S.set ? notice('No price data yet', S.why) : !strat() ? notice('Please select your strategy and balance', 'Every trade of the backtest is then listed here by date.', true) : notice('This backtest could not run', S.why, true);
     if (strat().manual && !r.trades.length) return notice('No closed trades yet', 'Start a replay, draw a long or short position on the chart and place it. The trade is written here when it closes.');
-    const s = r.stats, hand = strat().manual, months = {}; for (const t of r.trades) { const m = months[monthOf(t)] ||= { p: 0, n: 0 }; m.p += t.pct; m.n++; }
+    if (strat().list && !r.trades.length) return notice('None of these trades are in this price data', `Open the data for the right pair and dates. The chart now shows ${S.set.symbol}, ${range(S.set)}.`, true);
+    const s = r.stats, hand = strat().manual, own = r.trades.some(t => t.flags?.length), months = {}; for (const t of r.trades) { const m = months[monthOf(t)] ||= { p: 0, n: 0 }; m.p += t.pct; m.n++; }
     const big = Math.max(...Object.values(months).map(m => Math.abs(m.p)), 0.01), MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     el.innerHTML = `<p style="margin-top:16px" class="dim">${about()}${strat().sample ? ' <span class="warn">Sample strategy, only for testing the app</span>' : ''}</p>
       <div class="sum">${[['Trades', s.n], [hand ? 'Won' : 'Target hit', s.wins, 'up'], [hand ? 'Lost' : 'Stop hit', s.losses, 'down'], ['Break even', s.be], ['Win rate', s.winRate.toFixed(1) + '%'], ['Net P/L', num(s.netPct, 2, true) + '%', tone(s.net)]].map(x => `<div><span>${x[0]}</span><b class="${x[2] || ''}">${x[1]}</b></div>`).join('')}</div>
       <div class="months" role="group" aria-label="Result by month, %">${Object.entries(months).map(([k, m]) => `<button data-m="${k}" aria-pressed="${S.month === k}" title="${m.n} trades"><em class="${tone(m.p)}">${num(m.p, 1, true)}</em><i class="${m.p >= 0 ? 'p' : 'l'}" style="height:${Math.abs(m.p) / big * 100}%"></i><u>${MN[+k.slice(5) - 1]} ${k.slice(2, 4)}</u></button>`).join('')}</div>
       <div class="bar"><select id="fRes" aria-label="Result"><option value="">All results</option><option value="TP">TP</option><option value="SL">SL</option><option value="BE">BE</option>${hand ? '<option value="CL">CL, closed by hand</option>' : ''}</select><select id="fSide" aria-label="Bias"><option value="">Buy and sell</option><option value="BUY">Buy</option><option value="SELL">Sell</option></select><span id="jCount" class="dim"></span><span class="grow"></span><button class="btn" id="prev">Previous</button><button class="btn" id="next">Next</button><button class="btn" id="csv" ${downloads ? '' : 'hidden'}>Download CSV</button></div>
-      <div class="sheet"><table><thead><tr>${['SN', 'Date', 'Day', 'Asset', 'Result', 'P/L %', 'P/L $', 'R', 'Bias', ...(S.zone === NY ? [] : [`Time (${zoneName(S.zone)})`]), 'NY time', 'Remarks', 'Open chart'].map(h => `<th class="${/^(SN|P|R$)/.test(h) ? 'r' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody id="rows"></tbody></table></div>`;
+      <div class="sheet${own ? ' own' : ''}"><table><thead><tr>${['SN', 'Date', 'Day', 'Asset', 'Result', 'P/L %', 'P/L $', 'R', 'Bias', ...(S.zone === NY || strat().list ? [] : [`Time (${zoneName(S.zone)})`]), 'NY time', 'Remarks', 'Open chart', ...(own ? ['Check'] : [])].map(h => `<th class="${/^(SN|P|R$)/.test(h) ? 'r' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody id="rows"></tbody></table></div>`;
     if (!hand && F.result === 'CL') F.result = ''; $('fRes').value = F.result; $('fSide').value = F.side; $('fRes').onchange = e => { F.result = e.target.value; S.page = 0; rows(); }; $('fSide').onchange = e => { F.side = e.target.value; S.page = 0; rows(); };
     el.querySelector('.months').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.month = S.month === b.dataset.m ? '' : b.dataset.m; S.page = 0; el.querySelectorAll('.months button').forEach(x => x.setAttribute('aria-pressed', x.dataset.m === S.month)); rows(); };
     $('prev').onclick = () => { S.page--; rows(); }; $('next').onclick = () => { S.page++; rows(); }; $('csv').onclick = saveCsv; rows();
@@ -332,20 +346,20 @@
   function rows() {
     const all = filtered(), a = S.page * PAGE, list = all.slice(a, a + PAGE); $('prev').disabled = !S.page; $('next').disabled = a + PAGE >= all.length;
     $('jCount').textContent = all.length ? `${a + 1} to ${a + list.length} of ${all.length} trades` : 'No trades match';
-    $('rows').innerHTML = list.map(t => { const p = parts(t.t0, S.zone), n = parts(t.t0, NY); return `<tr><td class="r dim">${t.n}</td><td>${p.d}-${p.m}-${p.y}</td><td>${p.day}</td><td>${esc(S.set.symbol)}</td><td><span class="pill ${t.result}" ${t.result === 'END' ? 'title="Still open when the data ended"' : t.result === 'CL' ? 'title="Closed by hand"' : ''}>${t.result}</span></td><td class="r">${pct(t.pct)}</td><td class="r">${money(t.pnl, true, 2)}</td><td class="r">${num(t.r)}</td><td>${t.side}</td>${S.zone === NY ? '' : `<td>${p.H}:${p.M}</td>`}<td>${n.H}:${n.M}</td><td><input data-n="${t.n}" aria-label="Remarks for trade ${t.n}" value="${esc(Store.get(noteKey(t), t.remarks))}"></td><td>${['D1', 'H1', 'M15'].map(f => `<button class="open" data-n="${t.n}" data-f="${f}" ${TF[f] < TF[S.set.tf] ? 'disabled' : ''}>${f}</button>`).join('')}${t.id ? `<button class="open del" data-id="${t.id}">Delete</button>` : ''}</td></tr>`; }).join('');
+    $('rows').innerHTML = list.map(t => { const p = parts(t.t0, S.zone), n = parts(t.t0, NY); return `<tr><td class="r dim">${t.n}</td><td>${p.d}-${p.m}-${p.y}</td><td>${p.day}</td><td>${esc(S.set.symbol)}</td><td><span class="pill ${t.result}" ${t.result === 'END' ? 'title="Still open when the data ended"' : t.result === 'CL' ? 'title="Closed by hand"' : ''}>${t.result}</span></td><td class="r">${pct(t.pct)}</td><td class="r">${money(t.pnl, true, 2)}</td><td class="r">${num(t.r)}</td><td>${t.side}</td>${S.zone === NY || strat().list ? '' : `<td>${p.H}:${p.M}</td>`}<td>${n.H}:${n.M}</td><td><input data-n="${t.n}" aria-label="Remarks for trade ${t.n}" value="${esc(Store.get(noteKey(t), t.remarks))}"></td><td>${['D1', 'H1', 'M15'].map(f => `<button class="open" data-n="${t.n}" data-f="${f}" ${TF[f] < TF[S.set.tf] ? 'disabled' : ''}>${f}</button>`).join('')}${t.id ? `<button class="open del" data-id="${t.id}">Delete</button>` : ''}</td>${S.result.trades.some(x => x.flags?.length) ? `<td class="chk">${esc(t.flags.join('. '))}</td>` : ''}</tr>`; }).join('');
   }
   $('jBody').addEventListener('change', e => { if (e.target.matches('td input')) Store.set(noteKey(S.result.trades[e.target.dataset.n - 1]), e.target.value); });
   $('jBody').addEventListener('click', e => { const b = e.target.closest('.open'); if (b?.dataset.id) { if (b.textContent === 'Delete') { b.textContent = 'Confirm'; setTimeout(() => b.textContent = 'Delete', 4000); } else { M.list = M.list.filter(o => o.id !== b.dataset.id); saveManual(); compute(); } return; } if (b) showTrade(S.result.trades[b.dataset.n - 1], b.dataset.f); });
   function showTrade(t, f) {
     play(false); if (!S.replay || S.pos < t.i1) { S.replay = false; moveTo(S.set.bars.t.length - 1, true); }
-    chart.focus = t; setTf(f, false); chart.bw = Math.max(4, Math.min(14, chart.pw / 100)); location.hash = 'chart'; show(); chart.size(); chart.center(chart.kOf(t.t0)); }
+    chart.focus = t; setTf(f, false); location.hash = 'chart'; show(); chart.size(); chart.bw = Math.max(4, Math.min(14, chart.pw / 100)); chart.center(chart.kOf(t.t0)); }
   async function saveCsv() {
     const q = x => /[",\n]/.test(x) ? '"' + String(x).replace(/"/g, '""') + '"' : x;
-    const out = [['SN', 'Date', 'Day', 'Asset', 'Result', 'P/L %', 'P/L $', 'R', 'Bias', `Time (${zoneName(S.zone)})`, 'NY time', 'Entry', 'Stop', 'Target', 'Exit', 'Balance', 'Remarks'], ...filtered().map(t => { const p = parts(t.t0, S.zone), n = parts(t.t0, NY), d = S.set.digits; let note = Store.get(noteKey(t), t.remarks); if (/^[=+\-@]/.test(note)) note = "'" + note; return [t.n, `${p.d}-${p.m}-${p.y}`, p.day, S.set.symbol, t.result, t.pct.toFixed(2), t.pnl.toFixed(2), t.r.toFixed(2), t.side, `${p.H}:${p.M}`, `${n.H}:${n.M}`, ...[t.entry, t.sl, t.tp, t.exit].map(x => x.toFixed(d)), t.bal.toFixed(2), note]; })];
+    const out = [['SN', 'Date', 'Day', 'Asset', 'Result', 'P/L %', 'P/L $', 'R', 'Bias', `Time (${zoneName(S.zone)})`, 'NY time', 'Entry', 'Stop', 'Target', 'Exit', 'Balance', 'Remarks'], ...filtered().map(t => { const p = parts(t.t0, S.zone), n = parts(t.t0, NY), d = S.set.digits; let note = Store.get(noteKey(t), t.remarks); if (/^[=+\-@]/.test(note)) note = "'" + note; return [t.n, `${p.d}-${p.m}-${p.y}`, p.day, S.set.symbol, t.result, t.pct.toFixed(2), t.pnl.toFixed(2), t.r.toFixed(2), t.side, `${p.H}:${p.M}`, `${n.H}:${n.M}`, ...[t.entry, t.sl, t.tp, t.exit].map(x => x == null ? '' : x.toFixed(d)), t.bal.toFixed(2), note]; })];
     try { await downloads.save({ filename: `journal-${S.set.symbol}-${strat().id}.csv`, data: out.map(r => r.map(q).join(',')).join('\r\n') }); } catch { toast('The file was not saved.'); }
   }
   let downloads = window.claude ? null : { // on an ordinary website the browser saves the file itself
-    async save({ filename, data }) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + data], { type: 'text/csv' })); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
+    async save({ filename, data }) { const a = document.createElement('a'); a.href = URL.createObjectURL(typeof data === 'string' ? new Blob(['\ufeff' + data], { type: 'text/csv' }) : data); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
   };
   window.claude?.use?.('downloads').then(d => { downloads = d; const b = $('csv'); if (d && b) b.hidden = false; }, () => { });
 
@@ -378,7 +392,7 @@
   $('fileZone').innerHTML = [['auto', 'Detect from the file'], ['utc', 'UTC'], ['broker', 'MetaTrader server, New York + 7 h'], ['est', 'EST without daylight saving'], ['America/New_York', 'New York'], ['Europe/London', 'London'], ...world.map(z => [z, z.replace(/_/g, ' ')])].map(z => `<option value="${z[0]}">${esc(z[1])}</option>`).join('');
   const readInWorker = (file, opts, progress) => new Promise((ok, no) => { const w = new Worker('worker.js'); w.onmessage = ({ data: d }) => { if (d.progress != null) return progress(d.progress); w.terminate(); d.error ? no(new Error(d.error)) : ok(d.result); }; w.onerror = e => { w.terminate(); e.preventDefault(); no(new Error('worker')); }; w.postMessage({ file, opts }); });
   const read = (f, o, p) => readInWorker(f, o, p).catch(e => e.message === 'worker' ? PriceFiles.readFile(f, o, p) : Promise.reject(e));
-  const zoneNote = z => ({ utc: 'UTC', broker: 'MetaTrader server time', est: 'EST' })[z] || zoneName(z);
+  const zoneNote = z => ({ utc: 'UTC', ny: 'New York', broker: 'MetaTrader server time', est: 'EST' })[z] || zoneName(z);
   async function addFiles(files) {
     const groups = {}, opts = { zone: $('fileZone').value, order: $('fileOrder').value }; let first = null;
     for (const f of files) {
@@ -407,6 +421,26 @@
   function dropzone(id, input, fn) { const d = $(id), i = $(input); i.onchange = () => { const f = [...i.files]; i.value = ''; if (f.length) fn(f); }; d.ondragover = e => { e.preventDefault(); d.classList.add('over'); }; d.ondragleave = () => d.classList.remove('over'); d.ondrop = e => { e.preventDefault(); d.classList.remove('over'); const f = [...e.dataTransfer.files]; if (f.length) fn(f); }; }
   dropzone('dataDrop', 'dataFile', addFiles);
 
+  // ---------- trade sheets ----------
+  async function addTrades(files) {
+    let last = null; for (const f of files) {
+      const li = document.createElement('li'); $('tradeJobs').prepend(li);
+      try { for (const t of await Trades.read(f)) { S.lists.push(last = { id: 'own' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), ...t }); li.textContent += `${t.name}: ${t.rows.length} trades read.` + (t.bad.length ? ` Rows ${t.bad.slice(0, 12).join(', ')}${t.bad.length > 12 ? ' and more' : ''} had no date or no Buy or Sell and were left out.` : '') + ' '; } }
+      catch (e) { li.className = 'err'; li.textContent = `${f.name}: ${e.message}`; }
+    }
+    if (!last) return; Store.set('trades', S.lists); if (!Store.get('trades', []).some(l => l.id === last.id)) toast('These trades are ready to use, but this browser had no room to keep them after you close the page.');
+    listOptions(); tradeList(); $('strategy').value = last.id; $('strategy').onchange();
+  }
+  dropzone('tradeDrop', 'tradeFile', addTrades);
+  $('sheetGet').onclick = async () => { try { const q = await fetch('data/trade-sheet.xlsx'); if (!q.ok || !downloads) throw 0; await downloads.save({ filename: 'my-trades.xlsx', data: await q.blob() }); } catch { toast('The sheet was not saved.'); } };
+  function tradeList() { $('tradeList').innerHTML = S.lists.map(l => `<div class="item" data-id="${l.id}"><b>${esc(l.name)}</b><div class="acts"><button class="btn go" data-a="open">Show on chart</button><button class="btn" data-a="del">Delete</button></div><p>${l.rows.length} trades, ${date(Math.min(...l.rows.map(q => q.day)) * 86400)} to ${date(Math.max(...l.rows.map(q => q.day)) * 86400)}.</p></div>`).join('') || '<p class="dim">No trade sheets yet.</p>'; }
+  $('tradeList').onclick = e => {
+    const a = e.target.dataset.a, id = e.target.closest('.item')?.dataset.id; if (!a) return;
+    if (a === 'open') { $('strategy').value = id; $('strategy').onchange(); const t = S.result?.trades?.[0]; if (t) showTrade(t, TF.M15 < TF[S.set.tf] ? S.set.tf : 'M15'); else location.hash = 'chart'; return; }
+    if (e.target.textContent === 'Delete') { e.target.textContent = 'Confirm delete'; setTimeout(() => e.target.textContent = 'Delete', 4000); return; }
+    const was = $('strategy').value; S.lists = S.lists.filter(l => l.id !== id); Store.set('trades', S.lists); listOptions(); tradeList(); $('strategy').value = was === id ? '' : was; if (was === id) $('strategy').onchange();
+  };
+
   // ---------- strategy documents ----------
   $('docFor').innerHTML = own.map(opt).join('') + '<option value="">Another strategy</option>';
   dropzone('docDrop', 'docFile', async files => {
@@ -418,8 +452,8 @@
   $('docList').onclick = e => { if (e.target.tagName !== 'BUTTON') return; if (e.target.textContent === 'Delete') { e.target.textContent = 'Confirm delete'; setTimeout(() => e.target.textContent = 'Delete', 4000); return; } const id = e.target.closest('.item').dataset.id; S.docs = S.docs.filter(d => d.id !== id); Store.dropDoc(id).catch(() => { }); docList(); };
 
   // ---------- pages ----------
-  const VIEWS = { chart: 'chart', journal: 'journal', 'upload-data': 'data', 'upload-strategy': 'strategy' }; let view = 'chart';
-  function show() { const h = location.hash.slice(1), v = VIEWS[h] || 'chart'; view = v; closePop(); for (const n of Object.values(VIEWS)) $('view-' + n).hidden = n !== v; if (v !== 'chart') play(false); if (v === 'journal') journal(); if (v === 'data') dataList(); if (v === 'strategy') docList(); if (v === 'chart') chart.paint(); }
+  const VIEWS = { chart: 'chart', journal: 'journal', 'upload-data': 'data', 'upload-strategy': 'strategy', 'upload-trades': 'trades' }; let view = 'chart';
+  function show() { const h = location.hash.slice(1), v = VIEWS[h] || 'chart'; view = v; closePop(); for (const n of Object.values(VIEWS)) $('view-' + n).hidden = n !== v; if (v !== 'chart') play(false); if (v === 'journal') journal(); if (v === 'data') dataList(); if (v === 'trades') tradeList(); if (v === 'strategy') docList(); if (v === 'chart') chart.paint(); }
   addEventListener('hashchange', show);
   addEventListener('keydown', e => {
     if (e.key === 'Escape') { closePop(); if (chart.tool !== 'cursor') setTool('cursor'); return; }
