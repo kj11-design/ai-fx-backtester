@@ -50,7 +50,7 @@
   <section id="panel" class="panel">
     <div id="split" class="split" role="separator" aria-orientation="horizontal" aria-label="Resize the chart and the panel" title="Drag up or down to resize" tabindex="0"></div>
     <div class="tabs">
-      <a href="#chart" aria-current="page">Statistics</a><a href="#journal">Journal Sheet</a><a href="#upload-data">Upload Data</a><a href="#upload-strategy">Upload Strategy</a>
+      <a href="#chart" aria-current="page">Statistics</a><a href="#journal">Journal Sheet</a><a href="#upload-data">Upload Data</a><a href="#upload-strategy">Upload Strategy</a><a href="#upload-trades">Upload My Trades</a>
       <span class="grow"></span>
       <button id="min" class="ic" aria-label="Minimise panel"></button><button id="max" class="ic" aria-label="Maximise panel"></button>
     </div>
@@ -100,12 +100,28 @@
   </div>
 </main>
 
+<main id="view-trades" class="view page" hidden>
+  <header class="ph"><a href="#chart" class="back">Back to chart</a><h1>Upload my trades</h1></header>
+  <div class="two">
+    <section>
+      <label class="drop" id="tradeDrop"><input id="tradeFile" type="file" multiple accept=".xlsx,.csv,.txt,.tsv"><b>Drop your trade sheet here, or click to choose</b><span>Excel (.xlsx) or CSV. Every trade is drawn on the chart as a long or short position.</span></label>
+      <ul id="tradeJobs" class="jobs" aria-live="polite"></ul>
+      <h2 class="gap">Trade sheet to fill in</h2>
+      <p>One row for each trade. The exit is not needed: the app follows the candles after the entry until the stop or the target is hit.</p>
+      <p style="margin-top:12px"><button id="sheetGet" class="btn">Download the Excel sheet</button></p>
+      <p class="hint">Your own sheet works too. The app looks for these columns: Date, NY Time, Asset, Bias (Buy or Sell), Entry, SL, TP, Result and Remarks. A stop may also be given in pips.</p>
+    </section>
+    <section><h2>Your trade sheets</h2><div id="tradeList" class="list"></div><p class="hint">Files you add stay in this browser on this device.</p></section>
+  </div>
+</main>
+
 <div id="pop" class="pop" hidden></div>
 <div id="toast" class="toast" role="status" hidden></div>
 <script src="lib/fflate.js"></script>
 <script src="lib/parquet.js"></script>
 <script src="core.js"></script>
 <script src="importer.js"></script>
+<script src="trades.js"></script>
 <script src="strategies.js"></script>
 <script src="lc.js"></script>
 <script src="smc.js"></script>

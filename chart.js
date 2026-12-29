@@ -59,7 +59,7 @@
       const vh = hi, vl = lo;
       if (this.manual) { hi = this.manual.hi; lo = this.manual.lo; }
       else { for (const o of this.orders) if (o.t0 <= this.base.t[this.pos]) for (const p of [o.sl, o.tp, o.entry]) if (p < vh + (vh - vl) * 1.5 && p > vl - (vh - vl) * 1.5) { hi = Math.max(hi, p); lo = Math.min(lo, p); }
-        const f = this.focus; if (f && f.t1 >= this.tOf(a) && f.t0 <= this.tOf(z)) { hi = Math.max(hi, f.tp, f.sl); lo = Math.min(lo, f.tp, f.sl); } const pad = (hi - lo) * 0.1 || hi * 0.0005; hi += pad * Math.max(1, 480 / ph); lo -= pad + (this.replay ? (hi - lo) * 46 / ph : 0); /* room for the replay slider */ }
+        const f = this.focus; if (f && f.t1 >= this.tOf(a) && f.t0 <= this.tOf(z)) { const q = [f.tp, f.sl, f.entry].filter(x => x != null); hi = Math.max(hi, ...q); lo = Math.min(lo, ...q); } const pad = (hi - lo) * 0.1 || hi * 0.0005; hi += pad * Math.max(1, 480 / ph); lo -= pad + (this.replay ? (hi - lo) * 46 / ph : 0); /* room for the replay slider */ }
       this.hi = hi; this.lo = lo;
       g.save(); g.beginPath(); g.rect(0, 0, pw, ph); g.clip();
 
@@ -180,10 +180,13 @@
     }
     marks() {
       const { g, c } = this, now = this.base.t[this.pos], t0 = this.tOf(this.k(0)), t1 = this.tOf(this.right), f = this.focus;
-      if (f) {
+      // The long or short position of the trade that was opened from the journal, and of every trade from a person's own file.
+      const box = f => {
         const x = this.x(Math.floor(this.kOf(f.t0))), x2 = Math.max(x + 14, this.x(Math.floor(this.kOf(f.t1)))), e = this.y(f.entry);
-        g.globalAlpha = .18; g.fillStyle = c.up; g.fillRect(x, Math.min(e, this.y(f.tp)), x2 - x, Math.abs(e - this.y(f.tp))); g.fillStyle = c.down; g.fillRect(x, Math.min(e, this.y(f.sl)), x2 - x, Math.abs(e - this.y(f.sl))); g.globalAlpha = 1;
-      }
+        for (const [p, col] of [[f.tp, c.up], [f.sl, c.down]]) if (p != null) { g.globalAlpha = .18; g.fillStyle = col; g.fillRect(x, Math.min(e, this.y(p)), x2 - x, Math.abs(e - this.y(p))); } g.globalAlpha = 1;
+      };
+      for (const t of this.trades) if (t.box && t !== f && t.t0 <= now && t.t1 >= t0 && t.t0 <= t1) box(t);
+      if (f) box(f);
       for (const t of this.trades) {
         if (t.t0 > now || t.t1 < t0 || t.t0 > t1) continue;
         const x = this.x(Math.floor(this.kOf(t.t0))), y = this.y(t.entry), buy = t.side === 'BUY', d = buy ? 1 : -1, col = t.result === 'BE' || t.result === 'END' ? c.dim : t.pnl > 0 ? c.up : c.down;

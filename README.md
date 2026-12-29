@@ -23,6 +23,7 @@ On GitHub Pages, choose *Deploy from a branch*, `main`, `/ (root)`.
 | `london.js` | The rules for London M15 |
 | `engine.js` | Runs a strategy over the data and works out the statistics |
 | `importer.js`, `worker.js` | Read MetaTrader, Dukascopy, CSV, Excel, JSON, Parquet and ZIP files |
+| `trades.js` | Reads a person's own trade sheet and finds each trade in the price data |
 | `core.js`, `store.js` | Time zones and timeframes; what the browser remembers |
 | `data/eurusd-m1.json` | Built-in EURUSD M1 bars, UTC |
 | `lib/` | fflate (MIT) and hyparquet with its compressors (MIT) |
